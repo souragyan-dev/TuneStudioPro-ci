@@ -8,6 +8,7 @@ import { mediaRegistry, registerEntry } from './media.js';
 import {
   declickChannels, normalizeChannels, stretchChannels, trimSilenceChannels, findAudibleRange, PROCESSES,
 } from './audio/processing.js';
+import { separateStems, analyzeMedia, NOTE_NAMES } from './analysis.js';
 
 export function addTrack(store, name = null) {
   const index = store.project.tracks.length;
@@ -622,4 +623,139 @@ export function addJournalEntry(store, text) {
 
 export function setProjectField(store, field, value, label) {
   store.do(label || `Set ${field}`, (draft) => { draft[field] = value; });
+}
+
+
+// ── smart audio tools (local DSP) ────────────────────────────────────────
+const CHORD_INTERVALS = { '': [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], '7': [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus4: [0, 5, 7], '5': [0, 7] };
+
+export function chordPitches(name) {
+  const match = /^([A-G]#?)(.*)$/.exec(String(name || '').trim());
+  if (!match) return [];
+  const root = NOTE_NAMES.indexOf(match[1]);
+  if (root < 0) return [];
+  const intervals = CHORD_INTERVALS[match[2]] || CHORD_INTERVALS[''];
+  return intervals.map((interval) => 48 + root + interval);
+}
+
+/** Runs tempo / key / chord / melody analysis on a clip source and stores the results. */
+export function analyzeClip(store, clipId) {
+  const found = store.findClip(clipId);
+  if (!found) return null;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return null;
+  const result = analyzeMedia(entry, null, true);
+  const clip = found.clip;
+  const barTicksNow = barTicks({ tempo: { ...store.project.tempo, bpm: result.bpm } });
+  const chords = [];
+  for (const group of result.chords) {
+    const startBar = group.bar;
+    chords.push({
+      id: newId('chord'),
+      tick: Math.max(0, clip.startTicks + startBar * barTicksNow),
+      lengthTicks: group.bars * barTicksNow,
+      name: group.name,
+    });
+  }
+  const notes = result.notes
+    .map((note) => ({
+      ...createNote({ tick: Math.max(0, clip.startTicks + note.tick - clip.offsetTicks), pitch: note.pitch, lengthTicks: note.lengthTicks, velocity: note.velocity }),
+    }))
+    .filter((note) => note.tick >= 0);
+
+  store.do('Analyze clip', (draft) => {
+    draft.tempo.bpm = Math.round(result.bpm * 10) / 10;
+    draft.chords = chords;
+    draft.analysis = { key: result.key.name, confidence: result.key.confidence, tempo: result.bpm, source: clipId };
+    if (!draft.transcriptions) draft.transcriptions = {};
+    draft.transcriptions[clipId] = notes;
+  });
+  return { tempo: result.bpm, key: result.key, chords, notes };
+}
+
+export function clearChords(store) {
+  store.do('Clear chords', (draft) => { draft.chords = []; });
+}
+
+/** Star-of-the-show helper: block chords from the chord track on a new synth track. */
+export function realizeChordTrack(store) {
+  const chords = store.project.chords || [];
+  if (!chords.length) return 0;
+  const index = store.project.tracks.length;
+  const track = createTrack(index, 'Chord Track');
+  track.kind = 'instrument';
+  track.instrument = { type: 'synth', wave: 'tri', attack: 0.02, sustain: 0.6, release: 0.4, detune: 0.004, level: 0.16 };
+  track.notes = [];
+  for (const chord of chords) {
+    const pitches = chordPitches(chord.name);
+    for (const pitch of pitches) {
+      track.notes.push({
+        id: newId('note'), pitch, tick: Math.max(0, chord.tick), lengthTicks: Math.max(120, chord.lengthTicks - 30), velocity: 0.65,
+      });
+    }
+  }
+  store.do('Chord track to notes', (draft) => { draft.tracks.push(track); });
+  store.selectTrack(track.id);
+  return track.notes.length;
+}
+
+/** Adds the melody transcription of a clip as a new instrument track. */
+export function transcribeToMidiTrack(store, clipId) {
+  const found = store.findClip(clipId);
+  if (!found) return 0;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return 0;
+  const result = analyzeMedia(entry, store.bpm, true);
+  const clip = found.clip;
+  const notes = result.notes.map((note) => createNote({
+    tick: Math.max(0, clip.startTicks + note.tick - clip.offsetTicks),
+    pitch: note.pitch,
+    lengthTicks: note.lengthTicks,
+    velocity: note.velocity,
+  }));
+  if (!notes.length) return 0;
+  const index = store.project.tracks.length;
+  const track = createTrack(index, `MIDI · ${clip.name}`);
+  track.kind = 'instrument';
+  track.instrument = { type: 'synth', wave: 'tri', attack: 0.01, sustain: 0.6, release: 0.3, detune: 0.004, level: 0.2 };
+  track.notes = notes;
+  store.do('Audio to MIDI', (draft) => { draft.tracks.push(track); });
+  store.selectTrack(track.id);
+  return notes.length;
+}
+
+/** Splits a clip's source into percussive (drums), bass and melodic layers on separate tracks. */
+export function separateClipStems(store, clipId) {
+  const found = store.findClip(clipId);
+  if (!found) return null;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return null;
+  const stems = separateStems(entry.channels, entry.sampleRate);
+  const clip = found.clip;
+  const stamp = Date.now().toString(36);
+  const layers = [
+    ['Drums (percussive)', stems.percussive],
+    ['Bass (low)', stems.bass],
+    ['Vocal (center)', stems.vocal],
+    ['Melodic (top)', stems.top],
+  ];
+  const created = [];
+  const baseIndex = store.project.tracks.length;
+  const newTracks = layers.map(([name, channels], i) => {
+    const id = `stem:${stamp}:${i}`;
+    registerEntry(id, `${entry.name} · ${name}`, channels, entry.sampleRate, 'file', 'Stems');
+    const track = createTrack(baseIndex + i, name);
+    track.clips.push(createClip({
+      name, source: id, startTicks: clip.startTicks, lengthTicks: clip.lengthTicks, offsetTicks: clip.offsetTicks, gain: clip.gain,
+    }));
+    created.push({ id, name });
+    return track;
+  });
+  store.do('Split into stems', (draft) => {
+    draft.tracks.push(...newTracks);
+    for (const createdStem of created) {
+      draft.media.push({ id: createdStem.id, name: createdStem.name, kind: 'file', category: 'Stems' });
+    }
+  });
+  return created;
 }

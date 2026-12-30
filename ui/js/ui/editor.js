@@ -7,6 +7,8 @@ import { mediaRegistry } from '../media.js';
 import * as actions from '../actions.js';
 import { dbToGain } from '../audio/mixer.js';
 import { PROCESSES } from '../audio/processing.js';
+import { toMusicXml, fromMusicXml, scoreText, buildPrintableScoreHtml } from '../musicxml.js';
+import { downloadBytes } from '../audio/wav.js';
 
 const AUTOMATION_MODES = [
   ['read', 'Read'], ['touch', 'Touch'], ['latch', 'Latch'], ['write', 'Write'], ['off', 'Off'],
@@ -41,7 +43,7 @@ export function createEditor({ store, engine, hostEl }) {
   hostEl.append(head, body);
 
   const tabButtons = new Map();
-  for (const [id, label] of [['clip', 'Clip'], ['midi', 'MIDI'], ['automation', 'Automation']]) {
+  for (const [id, label] of [['clip', 'Clip'], ['midi', 'MIDI'], ['score', 'Score'], ['automation', 'Automation']]) {
     const btn = el('button', { class: 'btn sm', onclick: () => { tab = id; render(); } }, label);
     tabButtons.set(id, btn);
     head.append(btn);
@@ -86,6 +88,38 @@ export function createEditor({ store, engine, hostEl }) {
       }, def.label.split(' ')[0])),
     );
 
+    const smartRow = el('div', { class: 'insp-row', style: { marginTop: '8px', flexWrap: 'wrap' } },
+      el('span', { class: 'mini-label' }, 'Smart'),
+      el('button', {
+        class: 'btn sm', title: 'Detect tempo, key and chords; fills the chord track and keeps the transcription',
+        onclick: () => {
+          const result = actions.analyzeClip(store, clip.id);
+          if (!result) { toast('Nothing to analyse'); return; }
+          toast(`${result.tempo.toFixed(1)} BPM · ${result.key.name} · ${result.chords.length} chords · ${result.notes.length} notes`);
+        },
+      }, 'Analyze'),
+      el('button', {
+        class: 'btn sm', title: 'Split into drums / bass / melodic tracks (local DSP)',
+        onclick: () => {
+          toast('Separating stems…');
+          setTimeout(() => {
+            const stems = actions.separateClipStems(store, clip.id);
+            toast(stems ? `${stems.length} stem tracks created` : 'Nothing to separate');
+          }, 30);
+        },
+      }, 'Stems'),
+      el('button', {
+        class: 'btn sm', title: 'Transcribe the melody to a new MIDI instrument track',
+        onclick: () => {
+          toast('Transcribing…');
+          setTimeout(() => {
+            const count = actions.transcribeToMidiTrack(store, clip.id);
+            toast(count ? `${count} notes transcribed` : 'No melody found');
+          }, 30);
+        },
+      }, 'Audio → MIDI'),
+    );
+
     body.replaceChildren(el('div', { class: 'clip-info-grid' },
       num('Start (beats)', Math.round((clip.startTicks / TICKS_PER_QUARTER) * 1000) / 1000, '0.25',
         (v) => actions.updateClip(store, clip.id, { startTicks: Math.max(0, Math.round(v * TICKS_PER_QUARTER)) }, 'Move clip')),
@@ -103,7 +137,7 @@ export function createEditor({ store, engine, hostEl }) {
         (v) => actions.setClipPitch(store, clip.id, Math.round(v))),
       num('Lane', clip.lane || 0, '1',
         (v) => actions.setClipLane(store, clip.id, Math.round(v))),
-    ), processRow, el('div', { class: 'insp-row', style: { marginTop: '8px' } },
+    ), processRow, smartRow, el('div', { class: 'insp-row', style: { marginTop: '8px' } },
       el('span', { class: 'readout dim', style: { flex: '1' } },
         `${clip.name} · ${entry ? entry.name : 'source missing'} · ${clip.startTicks} → ${clip.startTicks + clip.lengthTicks} ticks`),
       el('button', { class: 'btn sm', onclick: () => { if (!actions.splitAtPlayhead(store)) toast('Move the playhead inside the clip first'); } }, 'Split at playhead'),
@@ -628,11 +662,230 @@ export function createEditor({ store, engine, hostEl }) {
     if (index >= 0) actions.removeAutomationPoint(store, track.id, autoParam, index);
   });
 
+  // ── score tab ─────────────────────────────────────────────────────────
+  let scoreWrap = null;
+  let scoreCanvas = null;
+  let scoreTrackId = null;
+  const SHARP_PC = [1, 3, 6, 8, 10];
+
+  function diatonicIndex(pitch) {
+    const octave = Math.floor(pitch / 12) - 1;
+    const pc = ((pitch % 12) + 12) % 12;
+    const degree = { 0: 0, 1: 0, 2: 1, 3: 1, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 5, 10: 5, 11: 6 }[pc];
+    return (octave + 1) * 7 + degree;
+  }
+
+  function pitchFromDiatonic(index) {
+    const octave = Math.floor(index / 7) - 1;
+    const degree = ((index % 7) + 7) % 7;
+    return octave * 12 + 12 + [0, 2, 4, 5, 7, 9, 11][degree];
+  }
+
+  function scoreTrack() {
+    const tracks = store.project.tracks;
+    return tracks.find((t) => t.id === scoreTrackId && t.kind === 'instrument') || selectedInstrumentTrack();
+  }
+
+  function scoreGeometry() {
+    const w = scoreWrap ? scoreWrap.clientWidth : 0;
+    const h = scoreWrap ? scoreWrap.clientHeight : 0;
+    const project = store.project;
+    const bar = barTicks(project);
+    const end = Math.max(projectEndTicks(project), bar * 4);
+    const bars = Math.min(64, Math.max(4, Math.ceil(end / bar)));
+    const left = 52;
+    const spacing = 9;
+    const top = Math.round(h * 0.34);
+    const bottomLine = top + spacing * 4;
+    return { w, h, bar, range: bars * bar, bars, left, spacing, top, bottomLine };
+  }
+
+  function drawScore() {
+    if (!scoreCanvas || !scoreWrap) return;
+    const g = scoreGeometry();
+    if (!g.w || !g.h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    scoreCanvas.width = Math.round(g.w * dpr);
+    scoreCanvas.height = Math.round(g.h * dpr);
+    const ctx = scoreCanvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.w, g.h);
+    ctx.fillStyle = '#101216';
+    ctx.fillRect(0, 0, g.w, g.h);
+
+    const xFor = (tick) => g.left + ((g.w - g.left - 12) * tick) / g.range;
+    ctx.strokeStyle = 'rgba(236,229,216,0.75)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      const y = g.top + i * g.spacing + 0.5;
+      ctx.beginPath(); ctx.moveTo(g.left, y); ctx.lineTo(g.w - 8, y); ctx.stroke();
+    }
+    ctx.fillStyle = '#ece5d8';
+    ctx.font = `${g.spacing * 6}px "Times New Roman", serif`;
+    ctx.fillText('𝄞', 8, g.bottomLine + g.spacing * 2);
+
+    for (let barIndex = 0; barIndex <= g.bars; barIndex++) {
+      const x = xFor(barIndex * g.bar);
+      ctx.strokeStyle = 'rgba(236,229,216,0.35)';
+      ctx.beginPath(); ctx.moveTo(x, g.top); ctx.lineTo(x, g.bottomLine); ctx.stroke();
+      if (barIndex < g.bars) {
+        ctx.fillStyle = 'rgba(236,229,216,0.4)';
+        ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText(String(barIndex + 1), x + 4, g.top - 6);
+      }
+    }
+
+    for (const chord of store.project.chords || []) {
+      ctx.fillStyle = '#e3a455';
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.fillText(chord.name, xFor(chord.tick) + 4, g.top - 16);
+    }
+
+    const track = scoreTrack();
+    if (!track) return;
+    for (const note of track.notes || []) {
+      const x = xFor(note.tick);
+      const y = g.bottomLine - (diatonicIndex(note.pitch) - diatonicIndex(64)) * (g.spacing / 2);
+      ctx.fillStyle = note.id === midiSelectedNoteId ? '#f8d08c' : '#ece5d8';
+      ctx.beginPath();
+      ctx.ellipse(x, y, g.spacing * 0.62, g.spacing * 0.44, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      const stemUp = y > g.top + g.spacing * 2;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x + (stemUp ? g.spacing * 0.58 : -g.spacing * 0.58), y);
+      ctx.lineTo(x + (stemUp ? g.spacing * 0.58 : -g.spacing * 0.58), y + (stemUp ? -g.spacing * 3 : g.spacing * 3));
+      ctx.stroke();
+      if (SHARP_PC.includes(((note.pitch % 12) + 12) % 12)) {
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.fillText('#', x - g.spacing * 1.6, y + 4);
+      }
+    }
+  }
+
+  function scorePointToCell(event) {
+    const g = scoreGeometry();
+    const rect = scoreWrap.getBoundingClientRect();
+    const x = clamp(event.clientX - rect.left, g.left, g.w - 12);
+    const y = clamp(event.clientY - rect.top, g.top - g.spacing * 2, g.bottomLine + g.spacing * 2);
+    const tick = ((x - g.left) / Math.max(1, g.w - g.left - 12)) * g.range;
+    const diatonic = Math.round((g.bottomLine - y) / (g.spacing / 2) + diatonicIndex(64));
+    return { tick, pitch: pitchFromDiatonic(diatonic) };
+  }
+
+  function renderScoreTab() {
+    const track = scoreTrack();
+    const exportBtn = el('button', {
+      class: 'btn sm', title: 'Download a MusicXML file (Dorico, Sibelius, MuseScore, Finale)',
+      onclick: () => {
+        const xml = toMusicXml(store.project);
+        downloadBytes(new TextEncoder().encode(xml), `${(store.project.name || 'score').replace(/[^\w-]+/g, '_')}.musicxml`, 'application/vnd.recordare.musicxml+xml');
+        toast('MusicXML exported');
+      },
+    }, 'Export MusicXML');
+
+    const printBtn = el('button', {
+      class: 'btn sm', title: 'Printable page — open it and use Print → Save as PDF',
+      onclick: () => {
+        const html = buildPrintableScoreHtml(store.project, scoreText(store.project));
+        downloadBytes(new TextEncoder().encode(html), `${(store.project.name || 'score').replace(/[^\w-]+/g, '_')}_score.html`, 'text/html');
+        toast('Printable score page saved');
+      },
+    }, 'Print / PDF');
+
+    const fileInput = el('input', {
+      type: 'file', accept: '.musicxml,.xml,text/xml', style: { display: 'none' },
+      onchange: async () => {
+        const file = fileInput.files[0];
+        fileInput.value = '';
+        if (!file) return;
+        try {
+          const parts = fromMusicXml(await file.text(), store.bpm);
+          if (!parts.length) { toast('No notes found in that MusicXML file'); return; }
+          const newTracks = parts.map((part, i) => {
+            const trackNew = {
+              id: `imp-${Date.now().toString(36)}-${i}`,
+              name: `Score · ${part.name}`,
+              kind: 'instrument',
+              color: '#c98a4b',
+              volumeDb: 0, pan: 0, mute: false, solo: false, armed: false,
+              clips: [], inserts: [],
+              sends: { reverb: 0 },
+              automation: { volume: { mode: 'read', points: [] }, pan: { mode: 'read', points: [] } },
+              instrument: { type: 'synth', wave: 'tri', attack: 0.015, sustain: 0.65, release: 0.3, detune: 0.004, level: 0.2 },
+              notes: part.notes.map((note) => ({ id: `n-${Math.random().toString(36).slice(2, 9)}`, ...note })),
+            };
+            return trackNew;
+          });
+          store.do('Import MusicXML', (draft) => { draft.tracks.push(...newTracks); });
+          scoreTrackId = newTracks[0].id;
+          toast(`${parts.length} part${parts.length > 1 ? 's' : ''} imported`);
+        } catch (error) {
+          toast(`Could not import: ${error.message}`);
+        }
+      },
+    });
+    const importBtn = el('button', { class: 'btn sm', onclick: () => fileInput.click() }, 'Import MusicXML');
+
+    scoreWrap = el('div', { class: 'midi-wrap score-wrap' });
+    scoreCanvas = el('canvas');
+    scoreWrap.append(scoreCanvas);
+
+    body.replaceChildren(
+      el('div', { class: 'insp-row', style: { flexWrap: 'wrap' } },
+        el('span', { class: 'mini-label' }, track ? `Score · ${track.name}` : 'Score'),
+        exportBtn, importBtn, printBtn, fileInput,
+        el('span', { class: 'readout dim', style: { flex: '1', textAlign: 'right' } },
+          store.project.chords?.length ? `${store.project.chords.length} chords in the chord track` : ''),
+      ),
+      scoreWrap,
+    );
+    drawScore();
+    requestAnimationFrame(drawScore);
+    hint.textContent = 'Score view — click the staff to add a note, double-click a note to remove it';
+  }
+
+  function attachScoreEvents() {
+    if (!scoreWrap || scoreWrap.dataset.bound === '1') return;
+    scoreWrap.dataset.bound = '1';
+    scoreWrap.addEventListener('click', (event) => {
+      const track = scoreTrack();
+      if (!track) return;
+      const cell = scorePointToCell(event);
+      const pitch = clamp(cell.pitch, 48, 88);
+      const note = actions.createNote({
+        tick: store.snapTick(cell.tick),
+        pitch,
+        lengthTicks: Math.max(120, TICKS_PER_QUARTER / 2),
+        velocity: 0.8,
+      });
+      actions.addNote(store, track.id, note);
+      engine.noteOn(track.id, pitch, 0.8);
+      setTimeout(() => engine.noteOff(track.id, pitch), 160);
+    });
+    scoreWrap.addEventListener('dblclick', (event) => {
+      const track = scoreTrack();
+      if (!track) return;
+      const g = scoreGeometry();
+      const rect = scoreWrap.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      let best = null, bestDist = 18;
+      for (const note of track.notes || []) {
+        const nx = g.left + ((g.w - g.left - 12) * note.tick) / g.range;
+        const ny = g.bottomLine - (diatonicIndex(note.pitch) - diatonicIndex(64)) * (g.spacing / 2);
+        const dist = Math.hypot(nx - x, ny - y);
+        if (dist < bestDist) { bestDist = dist; best = note; }
+      }
+      if (best) actions.removeNote(store, track.id, best.id);
+    });
+  }
+
   function render() {
     for (const [id, btn] of tabButtons) btn.classList.toggle('active', id === tab);
     body.classList.toggle('hidden', hostEl.classList.contains('collapsed'));
-    if (tab === 'midi') hostEl.style.height = '310px';
-    else if (tab === 'automation') hostEl.style.height = '';
+    if (tab === 'midi' || tab === 'score') hostEl.style.height = '310px';
     else hostEl.style.height = '';
 
     if (tab === 'clip') {
@@ -642,6 +895,10 @@ export function createEditor({ store, engine, hostEl }) {
       body.replaceChildren();
       renderMidiTab();
       attachMidiEvents();
+    } else if (tab === 'score') {
+      body.replaceChildren();
+      renderScoreTab();
+      attachScoreEvents();
     } else {
       renderAutomationTab();
     }
@@ -653,6 +910,7 @@ export function createEditor({ store, engine, hostEl }) {
   window.addEventListener('resize', () => {
     if (tab === 'automation') drawAutomation();
     if (tab === 'midi') drawMidi();
+    if (tab === 'score') drawScore();
   });
   return { refresh: render };
 }

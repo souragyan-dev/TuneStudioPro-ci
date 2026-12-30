@@ -3,6 +3,7 @@
 import { el, fmtDb } from '../controls.js';
 import { formatBars, formatTime } from '../store.js';
 import { updateTempo, updateTimeSignature, setLoop } from '../actions.js';
+import { formatSmpte } from '../post.js';
 
 const ICONS = {
   play: 'M8 5v14l11-7z',
@@ -39,9 +40,11 @@ export function createToolbar({ store, engine, app }) {
   const posMainVal = el('div', { class: 'val' }, '001.1.00');
   const posMain = el('div', {
     class: 'display-cell big',
-    title: 'Click to switch Bars / Time / Samples',
+    title: 'Click to switch Bars / Time / Samples / SMPTE',
     style: { cursor: 'pointer' },
-    onclick: () => { displayMode = displayMode === 'bars' ? 'time' : displayMode === 'time' ? 'samples' : 'bars'; },
+    onclick: () => {
+      displayMode = displayMode === 'bars' ? 'time' : displayMode === 'time' ? 'samples' : displayMode === 'samples' ? 'smpte' : 'bars';
+    },
   }, posMainCap, posMainVal);
   const posSubVal = el('div', { class: 'val' }, '00:00.00');
   const posSub = el('div', { class: 'display-cell hide-narrow' }, el('div', { class: 'cap' }, 'Time'), posSubVal);
@@ -139,10 +142,14 @@ export function createToolbar({ store, engine, app }) {
       posMainCap.textContent = 'Time';
       posMainVal.textContent = time;
       posSubVal.textContent = bars;
-    } else {
+    } else if (displayMode === 'samples') {
       posMainCap.textContent = 'Samples';
       posMainVal.textContent = String(Math.max(0, Math.round(sample)));
       posSubVal.textContent = time;
+    } else {
+      posMainCap.textContent = `SMPTE ${project.video?.fps || 25}`;
+      posMainVal.textContent = formatSmpte(sample / sr, project.video?.fps || 25);
+      posSubVal.textContent = bars;
     }
 
     const cpu = Math.min(100, store.cpu || 0);

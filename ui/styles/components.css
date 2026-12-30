@@ -295,6 +295,11 @@
   position: absolute; top: 0; height: 5px; background: linear-gradient(90deg, var(--amber-lo), var(--amber));
   border-radius: 2px; opacity: 0.9; pointer-events: none;
 }
+.ruler-chord {
+  position: absolute; bottom: 2px; padding: 0 3px; font-family: var(--mono); font-size: 9.5px;
+  color: var(--amber); background: rgba(227, 164, 85, 0.14); border-radius: 2px;
+  white-space: nowrap; pointer-events: none;
+}
 
 .lanes-scroll { flex: 1; overflow: auto; position: relative; background: #101216; }
 .lanes-content { position: relative; min-height: 100%; }

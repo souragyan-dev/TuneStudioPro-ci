@@ -6,6 +6,10 @@ import * as actions from './actions.js';
 import { buildCueMix, buildStems } from './audio/export.js';
 import { buildDeliveryBundle } from './delivery.js';
 import { downloadBytes, createZip } from './audio/wav.js';
+import { TEMPLATES, applyTemplate } from './templates.js';
+import { addAdrCue, updateAdrCue, removeAdrCue, seekToCue } from './post.js';
+import { exportExchange, importExchange } from './exchange.js';
+import { barTicks } from './store.js';
 
 const SNAPSHOT_KEY = 'tune.snapshots.v1';
 
@@ -159,7 +163,7 @@ export function openAudioSettingsDialog({ store, engine, hostBridge }) {
 }
 
 // ── session dialog ────────────────────────────────────────────────────────
-export function openSessionDialog({ store, hostBridge }) {
+export function openSessionDialog({ store, hostBridge, app, engine }) {
   const body = el('div');
 
   const refresh = () => {
@@ -167,8 +171,26 @@ export function openSessionDialog({ store, hostBridge }) {
     const project = store.project;
     const snapshots = readSnapshots(project.name);
 
+    // templates
+    body.append(el('div', { class: 'insp-title' }, 'Session templates'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'Start a new session from a ready layout: the current session is replaced (save a snapshot first if you want it back).'));
+    const templateGrid = el('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '6px', marginBottom: '6px' } });
+    for (const template of TEMPLATES) {
+      templateGrid.append(el('button', {
+        class: 'btn sm', style: { height: 'auto', padding: '7px 8px', textAlign: 'left', display: 'block' },
+        title: template.description,
+        onclick: () => promptDialog('New session from template', 'Session name', template.name, (name) => {
+          applyTemplate(store, template.id, name.trim() || template.name);
+          toast(`New session: ${template.name}`);
+          refresh();
+        }),
+      }, el('div', { style: { fontWeight: 600 } }, template.name), el('div', { class: 'hint-text', style: { marginTop: '2px', whiteSpace: 'normal' } }, template.description)));
+    }
+    body.append(templateGrid);
+
     // snapshots
-    body.append(el('div', { class: 'insp-title' }, 'Snapshots'));
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Snapshots'));
     body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
       'Save the whole session at any point (a re-take, a mix version, a before/after) and come back to it later.'));
     body.append(el('div', { class: 'insp-row', style: { marginBottom: '6px' } },
@@ -271,6 +293,65 @@ export function openSessionDialog({ store, hostBridge }) {
       body.append(cueBlock);
     }
 
+    // post-production: picture + ADR
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Post-production · picture & ADR'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'Load a picture and it follows the transport; ADR cues jump to a line, arm a track and record the take.'));
+    const fpsSelect = el('select', {
+      class: 'input', style: { width: '88px' }, title: 'Frame rate for SMPTE timecode',
+      onchange: (e) => store.do('Frame rate', (draft) => { draft.video = { ...(draft.video || {}), fps: Number(e.target.value) }; }),
+    });
+    for (const fps of [23.976, 24, 25, 29.97, 30]) {
+      fpsSelect.append(el('option', { value: String(fps), selected: String(project.video?.fps || 25) === String(fps) }, `${fps} fps`));
+    }
+    body.append(el('div', { class: 'insp-row', style: { flexWrap: 'wrap', marginBottom: '6px' } },
+      el('span', { class: 'mini-label' }, 'Picture'),
+      el('span', { class: 'readout dim', style: { flex: '1' } }, project.video?.name ? project.video.name : 'none loaded'),
+      el('button', { class: 'btn sm', title: 'Open the picture panel', onclick: () => app?.openVideo() }, 'Video panel'),
+      fpsSelect,
+    ));
+    body.append(el('div', { class: 'insp-row', style: { flexWrap: 'wrap', marginBottom: '6px' } },
+      el('button', {
+        class: 'btn sm',
+        onclick: () => {
+          const position = store.positionTicks();
+          addAdrCue(store, { startTicks: position, endTicks: position + barTicks(store.project) });
+          refresh();
+        },
+      }, '＋ Add ADR cue at playhead'),
+    ));
+    if ((project.adr || []).length) {
+      const adrList = el('div', {});
+      for (const cue of project.adr) {
+        adrList.append(el('div', { style: { border: '1px solid var(--line)', borderRadius: '6px', padding: '6px', marginBottom: '6px' } },
+          el('div', { class: 'insp-row', style: { gap: '6px', flexWrap: 'wrap' } },
+            el('span', { class: 'mini-label', style: cue.done ? { textDecoration: 'line-through' } : {} }, cue.name),
+            el('span', { class: 'readout dim', style: { flex: '1' } }, `bar ${Math.floor(cue.startTicks / barTicks(project)) + 1}`),
+            el('button', {
+              class: 'btn sm active', title: 'Jump the playhead to this cue and arm an audio track',
+              onclick: () => {
+                seekToCue(store, engine, cue);
+                const selected = store.findTrack(store.selection.trackId);
+                const target = (selected && selected.kind === 'audio') ? selected : store.project.tracks.find((t) => t.kind === 'audio');
+                if (target && !target.armed) actions.updateTrack(store, target.id, { armed: true }, 'Arm for ADR');
+                toast(`Cued: ${cue.name}${target ? ` → ${target.name}` : ''}`);
+              },
+            }, 'Cue'),
+            el('button', { class: 'btn sm', onclick: () => { updateAdrCue(store, cue.id, { done: !cue.done }); refresh(); } }, cue.done ? 'Redo' : 'Done'),
+            el('button', { class: 'btn sm warn', onclick: () => { removeAdrCue(store, cue.id); refresh(); } }, '✕'),
+          ),
+          el('input', {
+            class: 'input', type: 'text', value: cue.text || '', placeholder: 'Line to record…',
+            style: { marginTop: '6px', width: '100%' },
+            onchange: (e) => updateAdrCue(store, cue.id, { text: e.target.value }),
+          }),
+        ));
+      }
+      body.append(adrList);
+    } else {
+      body.append(el('div', { class: 'empty-note' }, 'No ADR cues yet.'));
+    }
+
     // journal
     body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Session journal'));
     const noteInput = el('textarea', {
@@ -327,6 +408,39 @@ export function openSessionDialog({ store, hostBridge }) {
           toast(`${stems.length} stems exported`);
         },
       }, 'Stems only (ZIP)'),
+    ));
+
+    // exchange
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Exchange · AAF / OMF-style bundle'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'Pro Tools / Nuendo exchange: nested ZIP with exchange.json (EDL: tracks, clip positions, pan, volume, tempo) and one consolidated 24-bit WAV per track in Audio Files/.'));
+    const exchangeInput = el('input', {
+      type: 'file', accept: '.zip,application/zip', style: { display: 'none' },
+      onchange: async () => {
+        const file = exchangeInput.files[0];
+        exchangeInput.value = '';
+        if (!file) return;
+        try {
+          const report = await importExchange(store, new Uint8Array(await file.arrayBuffer()));
+          toast(`Imported ${report.tracks} tracks, ${report.clips} clips${report.skipped.length ? ` · skipped ${report.skipped.length}` : ''}`);
+          refresh();
+        } catch (error) {
+          toast(`Import failed: ${error.message}`);
+        }
+      },
+    });
+    body.append(el('div', { class: 'insp-row', style: { flexWrap: 'wrap' } },
+      el('button', {
+        class: 'btn sm active',
+        onclick: async () => {
+          toast('Building exchange bundle…');
+          await new Promise((r) => setTimeout(r, 20));
+          const result = await exportExchange(store);
+          toast(`${result.filename} · ${result.tracks} tracks`);
+        },
+      }, 'Export exchange (ZIP)'),
+      el('button', { class: 'btn sm', onclick: () => exchangeInput.click() }, 'Import exchange (ZIP)'),
+      exchangeInput,
     ));
   };
 

@@ -26,6 +26,8 @@ import { createMixerUI } from './ui/mixer.js';
 import { createKeys } from './ui/keys.js';
 import { createVoiceUI } from './ui/voice.js';
 import { showHistoryDialog } from './ui/undopanel.js';
+import { createMcuBridge, isMcuDevice } from './mcu.js';
+import { createVideoPanel } from './post.js';
 import * as actions from './actions.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -346,8 +348,9 @@ const app = {
   locateStart() { engine.seek(0); },
   zoom(direction) { timeline?.zoom(direction); },
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
-  openSession() { openSessionDialog({ store, hostBridge }); },
+  openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
   openVoice() { voiceUI?.open(); },
+  openVideo() { videoPanel?.toggle(); },
   voiceCommand(text) { return voiceUI ? voiceUI.submit(text) : null; },
   openPluginEditor(insertId) {
     if (hostBridge) hostBridge.openPluginEditor(insertId);
@@ -450,12 +453,22 @@ function installNoteCapture() {
   store.on('recorded', () => pendingNotes.length = 0);
 }
 
+let videoPanel = null;
+const mcuBridge = createMcuBridge({ store, engine, app });
+
 async function initMidiInput() {
   if (typeof navigator === 'undefined' || !navigator.requestMIDIAccess) return;
   try {
     const access = await navigator.requestMIDIAccess();
     const attach = () => {
-      for (const input of access.inputs.values()) input.onmidimessage = handleMidiMessage;
+      for (const input of access.inputs.values()) {
+        input.onmidimessage = isMcuDevice(input.name)
+          ? (event) => mcuBridge.handle(event.data)
+          : handleMidiMessage;
+      }
+      for (const output of access.outputs.values()) {
+        if (isMcuDevice(output.name)) mcuBridge.setOutput(output);
+      }
     };
     attach();
     access.onstatechange = attach;
@@ -533,6 +546,7 @@ async function main() {
   createKeys({ store, app });
   installNoteCapture();
   voiceUI = createVoiceUI({ store, engine, app });
+  videoPanel = createVideoPanel({ store, engine });
   buildStatusBar();
   setView('arrange');
 

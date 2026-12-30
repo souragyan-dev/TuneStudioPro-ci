@@ -160,6 +160,12 @@ export function createTimeline({ store, engine, app }) {
       const width = Math.max(2, (project.loop.endTicks - project.loop.startTicks) * pxPerTick);
       rulerInner.append(el('div', { class: 'loop-band', style: { left: `${left}px`, width: `${width}px` } }));
     }
+
+    for (const chord of project.chords || []) {
+      const x = chord.tick * pxPerTick;
+      if (x < 0 || x > totalTicks * pxPerTick) continue;
+      rulerInner.append(el('div', { class: 'ruler-chord', style: { left: `${x}px` } }, chord.name));
+    }
     rulerInner.style.width = `${totalTicks * pxPerTick}px`;
   }
 

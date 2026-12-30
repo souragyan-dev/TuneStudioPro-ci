@@ -36,6 +36,12 @@ export function createProject(name = 'Untitled') {
     master: { volumeDb: 0, reverbReturnDb: -8, limiter: false },
     media: [],
     tracks: [],
+    chords: [],
+    analysis: null,
+    transcriptions: {},
+    adr: [],
+    video: { name: '', offsetSeconds: 0, fps: 25 },
+    markers: [],
   };
 }
 
