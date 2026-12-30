@@ -140,8 +140,8 @@ private:
         std::string samplerSource;
         std::shared_ptr<const AudioBuffer> sampler;
         std::vector<Insert> inserts;
-        std::vector<std::pair<double, double>> volPoints; // (tick, value)
-        std::vector<std::pair<double, double>> panPoints;
+        std::vector<std::pair<Tick, double>> volPoints; // (tick, value)
+        std::vector<std::pair<Tick, double>> panPoints;
         bool volAuto = false, panAuto = false;
         int latency = 0;
         std::vector<double> delayL, delayR;
