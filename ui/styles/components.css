@@ -516,6 +516,48 @@
   appearance: none;
   text-align: center;
 }
+/* voice & command palette */
+.voice-panel {
+  position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%);
+  width: min(620px, 94vw); z-index: 150;
+  background: linear-gradient(180deg, #1d2026, #131519);
+  border: 1px solid var(--line-strong); border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.voice-panel[hidden] { display: none; }
+.voice-head { display: flex; align-items: center; gap: 8px; }
+.voice-title { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--amber); }
+.voice-row { display: flex; gap: 6px; align-items: center; }
+.voice-row .input { flex: 1; min-width: 0; }
+.voice-status { font-size: 11px; color: var(--text-faint); }
+.voice-transcript {
+  font-size: 14px; color: var(--text); background: #0e1013;
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+}
+.voice-feedback {
+  font-size: 12px; border-radius: 6px; padding: 7px 10px;
+  color: #10200f; background: linear-gradient(180deg, #a9f0c3, #72d79a);
+}
+.voice-feedback.fail { color: #2a0b07; background: linear-gradient(180deg, #ffb0a6, #e05a4c); }
+.voice-help {
+  font-size: 11px; color: var(--text-dim); display: flex; flex-direction: column; gap: 3px;
+  max-height: 160px; overflow: auto; border: 1px dashed var(--line); border-radius: 6px; padding: 8px;
+}
+.voice-history { display: flex; flex-direction: column; gap: 3px; max-height: 90px; overflow: auto; }
+.voice-log { display: flex; gap: 8px; font-size: 11px; }
+.voice-cmd { color: var(--amber-hi); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-answer { color: var(--text-faint); }
+.btn.recording {
+  background: linear-gradient(180deg, #ff9e93, #e05a4c) !important;
+  color: #260a06 !important;
+  animation: voice-pulse 1s infinite;
+}
+@keyframes voice-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 90, 76, 0.6); }
+  50% { box-shadow: 0 0 0 6px rgba(224, 90, 76, 0); }
+}
+
 .sig-select option { background: #1a1c20; color: var(--text); }
 
 /* MIDI editor */

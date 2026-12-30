@@ -24,6 +24,7 @@ import { createTimeline } from './ui/timeline.js';
 import { createEditor } from './ui/editor.js';
 import { createMixerUI } from './ui/mixer.js';
 import { createKeys } from './ui/keys.js';
+import { createVoiceUI } from './ui/voice.js';
 import { showHistoryDialog } from './ui/undopanel.js';
 import * as actions from './actions.js';
 
@@ -50,6 +51,7 @@ let editorUI = null;
 let browserUI = null;
 let inspectorUI = null;
 let mixerUI = null;
+let voiceUI = null;
 
 // ── panels and view ──────────────────────────────────────────────────────
 function applyPanels() {
@@ -345,6 +347,8 @@ const app = {
   zoom(direction) { timeline?.zoom(direction); },
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
   openSession() { openSessionDialog({ store, hostBridge }); },
+  openVoice() { voiceUI?.open(); },
+  voiceCommand(text) { return voiceUI ? voiceUI.submit(text) : null; },
   openPluginEditor(insertId) {
     if (hostBridge) hostBridge.openPluginEditor(insertId);
     else toast('VST3 / AU plugins run in the desktop app');
@@ -528,6 +532,7 @@ async function main() {
   mixerUI = createMixerUI({ store, engine });
   createKeys({ store, app });
   installNoteCapture();
+  voiceUI = createVoiceUI({ store, engine, app });
   buildStatusBar();
   setView('arrange');
 
@@ -548,7 +553,7 @@ async function main() {
   window.addEventListener('beforeunload', () => { writeAutosave(store); });
 
   // Handy for debugging from the browser console (and for automated smoke tests).
-  window.tune = { store, engine, app };
+  window.tune = { store, engine, app, voice: voiceUI };
 
   if (hostBridge) {
     window.tuneHostSaveFile = (name, bytes, mime) => hostBridge.saveFile(name, bytes, mime);

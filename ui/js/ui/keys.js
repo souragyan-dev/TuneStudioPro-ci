@@ -43,6 +43,11 @@ export function createKeys({ store, app }) {
       if (count) toast(`${count} clip${count > 1 ? 's' : ''} pasted`);
       return;
     }
+    if (mod && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      app.openVoice();
+      return;
+    }
     if (mod) return;
 
     switch (event.key) {
