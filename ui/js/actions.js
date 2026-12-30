@@ -8,7 +8,7 @@ import { mediaRegistry, registerEntry } from './media.js';
 import {
   declickChannels, normalizeChannels, stretchChannels, trimSilenceChannels, findAudibleRange, PROCESSES,
 } from './audio/processing.js';
-import { separateStems, analyzeMedia, NOTE_NAMES } from './analysis.js';
+import { separateStems, analyzeMedia, transcribeDrums, NOTE_NAMES } from './analysis.js';
 
 export function addTrack(store, name = null) {
   const index = store.project.tracks.length;
@@ -720,6 +720,31 @@ export function transcribeToMidiTrack(store, clipId) {
   track.instrument = { type: 'synth', wave: 'tri', attack: 0.01, sustain: 0.6, release: 0.3, detune: 0.004, level: 0.2 };
   track.notes = notes;
   store.do('Audio to MIDI', (draft) => { draft.tracks.push(track); });
+  store.selectTrack(track.id);
+  return notes.length;
+}
+
+/** Adds an onset-detected drum performance (kick / snare / hat MIDI notes) as a new track. */
+export function transcribeDrumsToMidiTrack(store, clipId) {
+  const found = store.findClip(clipId);
+  if (!found) return 0;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return 0;
+  const clip = found.clip;
+  const detected = transcribeDrums(entry.channels, entry.sampleRate, store.bpm);
+  const notes = detected.map((note) => createNote({
+    tick: Math.max(0, clip.startTicks + note.tick - clip.offsetTicks),
+    pitch: note.pitch,
+    lengthTicks: note.lengthTicks,
+    velocity: note.velocity,
+  }));
+  if (!notes.length) return 0;
+  const index = store.project.tracks.length;
+  const track = createTrack(index, `Drums MIDI · ${clip.name}`);
+  track.kind = 'instrument';
+  track.instrument = { type: 'synth', wave: 'saw', attack: 0.001, sustain: 0.2, release: 0.08, detune: 0.004, level: 0.2 };
+  track.notes = notes;
+  store.do('Drums to MIDI', (draft) => { draft.tracks.push(track); });
   store.selectTrack(track.id);
   return notes.length;
 }

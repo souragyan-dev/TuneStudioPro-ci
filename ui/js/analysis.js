@@ -376,6 +376,70 @@ export function transcribeMelody(channels, sampleRate, bpm) {
   return notes;
 }
 
+/** Drum transcription: onset detection + kick / snare / hat classification. */
+export function transcribeDrums(channels, sampleRate, bpm) {
+  const signal = mixToMono(channels);
+  const frame = 1024;
+  const hop = 256;
+  const frames = Math.max(0, Math.floor((signal.length - frame) / hop));
+  const energy = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let sum = 0;
+    const start = f * hop;
+    // First difference = cheap high-pass: transients spike, sustained notes do not.
+    for (let i = 1; i < frame; i++) {
+      const d = signal[start + i] - signal[start + i - 1];
+      sum += d * d;
+    }
+    energy[f] = Math.sqrt(sum / frame);
+  }
+  const notes = [];
+  const minGap = Math.max(10, Math.round((0.07 * sampleRate) / hop));
+  const binHz = sampleRate / 1024;
+  let f = 0;
+  while (f < frames - 3) {
+    const e = energy[f];
+    if (e < 0.004) { f += 1; continue; }
+    let isLocalPeak = true;
+    for (let k = Math.max(0, f - 2); k <= Math.min(frames - 1, f + 2); k++) {
+      if (energy[k] > e) { isLocalPeak = false; break; }
+    }
+    if (!isLocalPeak) { f += 1; continue; }
+    // Compare with the quiet just before: a new hit, not the tail of the last one.
+    let before = 0;
+    let count = 0;
+    for (let k = Math.max(0, f - 14); k <= f - 3; k++) { before += energy[k] * energy[k]; count += 1; }
+    before = count ? Math.sqrt(before / count) : 0;
+    if (e < before * 1.8 + 0.002) { f += 1; continue; }
+
+    const at = Math.max(0, (f - 1) * hop);
+    const end = Math.min(signal.length, at + 1024);
+    let pitch = 38;
+    if (end - at >= 1024) {
+      const spec = stft(signal.subarray(at, end), 1024, 1024);
+      let low = 0, high = 0, total = 0;
+      for (let b = 1; b < spec.bins; b++) {
+        const mag = spec.mags[b];
+        const hz = b * binHz;
+        total += mag;
+        if (hz < 200) low += mag;
+        else if (hz > 3500) high += mag;
+      }
+      if (total > 1e-9) {
+        if (low / total > 0.25) pitch = 36;
+        else if (high / total > 0.55) pitch = 42;
+      }
+    }
+    const tick = Math.max(0, Math.round(((at / sampleRate) * bpm * 960) / 60));
+    const last = notes[notes.length - 1];
+    if (!last || tick - last.tick >= 20) {
+      notes.push({ pitch, tick, lengthTicks: 120, velocity: Math.min(1, 0.4 + e * 2) });
+    }
+    f += minGap;
+  }
+  return notes;
+}
+
 /** Analyses a media entry: tempo, key, chords and (optionally) melody notes. */
 export function analyzeMedia(entry, bpmHint, withNotes = true) {
   const sr = entry.sampleRate;

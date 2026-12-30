@@ -118,6 +118,16 @@ export function createEditor({ store, engine, hostEl }) {
           }, 30);
         },
       }, 'Audio → MIDI'),
+      el('button', {
+        class: 'btn sm', title: 'Detect drum hits (kick / snare / hat) and write them as MIDI notes',
+        onclick: () => {
+          toast('Detecting drum hits…');
+          setTimeout(() => {
+            const count = actions.transcribeDrumsToMidiTrack(store, clip.id);
+            toast(count ? `${count} drum hits written` : 'No drum hits found');
+          }, 30);
+        },
+      }, 'Drums → MIDI'),
     );
 
     body.replaceChildren(el('div', { class: 'clip-info-grid' },
