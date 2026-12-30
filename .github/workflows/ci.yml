@@ -48,6 +48,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare WebView2 SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $index = Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json"
+          $version = $index.versions[-1]
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg"
+          $zip = Join-Path $env:RUNNER_TEMP "webview2.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $dest = Join-Path $env:USERPROFILE ".nuget\packages\microsoft.web.webview2\$version"
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          Write-Host "WebView2 $version installed to $dest"
+
       - name: Configure
         run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release -DTUNE_BUILD_DESKTOP=ON
 
