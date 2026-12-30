@@ -569,7 +569,8 @@ void NativeHost::handleSaveFile (juce::DynamicObject& message)
 {
     const auto name = message.getProperty ("name").toString();
     const auto base64 = message.getProperty ("data").toString();
-    auto block = std::make_shared<juce::MemoryBlock> (juce::MemoryBlock::fromBase64Encoding (base64));
+    const juce::MemoryBlock decoded = juce::MemoryBlock::fromBase64Encoding (base64);
+    auto block = std::make_shared<juce::MemoryBlock> (decoded);
 
     const auto suggested = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                                .getChildFile (name.isNotEmpty() ? name : juce::String ("mixdown.wav"));
