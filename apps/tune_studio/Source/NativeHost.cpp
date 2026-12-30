@@ -374,8 +374,10 @@ void NativeHost::handleScanPlugins()
             if (format == nullptr || ! format->canScanForPlugins())
                 continue;
             const auto wildcard = format->getFileExtensions().joinIntoString (";");
-            for (const auto& directory : format->getDefaultLocationsToSearch())
+            const auto searchPath = format->getDefaultLocationsToSearch();
+            for (int p = 0; p < searchPath.getNumPaths(); ++p)
             {
+                const auto directory = searchPath[p];
                 if (! directory.isDirectory())
                     continue;
                 for (const auto& entry : juce::RangedDirectoryIterator (directory, true, wildcard, juce::File::findFiles))
