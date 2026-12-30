@@ -26,6 +26,15 @@ juce::String mimeForPath (const juce::String& path)
     if (path.endsWith (".png"))  return "image/png";
     return "application/octet-stream";
 }
+
+/** Decodes base64 text into a memory block (works across JUCE versions). */
+juce::MemoryBlock decodeBase64 (const juce::String& text)
+{
+    juce::MemoryBlock block;
+    juce::MemoryOutputStream stream (block, false);
+    juce::Base64::convertFromBase64 (stream, text);
+    return block;
+}
 } // namespace
 
 //==============================================================================
@@ -183,7 +192,7 @@ void NativeHost::handleSource (juce::DynamicObject& message)
     int frames = 0;
     for (int c = 0; c < numChannels; ++c)
     {
-        blocks.push_back (juce::MemoryBlock::fromBase64Encoding (channels[c].toString()));
+        blocks.push_back (decodeBase64 (channels[c].toString()));
         frames = juce::jmax (frames, static_cast<int> (blocks.back().getSize() / sizeof (float)));
     }
     if (frames <= 0)
@@ -380,10 +389,12 @@ void NativeHost::handleScanPlugins()
                 const auto directory = searchPath[p];
                 if (! directory.isDirectory())
                     continue;
-                for (const auto& entry : juce::RangedDirectoryIterator (directory, true, wildcard, juce::File::findFiles))
+                juce::Array<juce::File> files;
+                directory.findChildFiles (files, juce::File::findFiles, true, wildcard);
+                for (const auto& file : files)
                 {
                     juce::OwnedArray<juce::PluginDescription> types;
-                    format->findAllTypesForFile (types, entry.getFile().getFullPathName());
+                    format->findAllTypesForFile (types, file.getFullPathName());
                     for (auto* description : types)
                         if (description != nullptr)
                             found.add (*description);
@@ -464,7 +475,7 @@ void NativeHost::rebuildPluginChain (const juce::var& projectRoot)
                 const auto stateText = insert.getProperty (juce::Identifier ("state"), juce::var()).toString();
                 if (stateText.isNotEmpty())
                 {
-                    const juce::MemoryBlock state = juce::MemoryBlock::fromBase64Encoding (stateText);
+                    const juce::MemoryBlock state = decodeBase64 (stateText);
                     instance->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
                 }
                 instance->prepareToPlay (sr, blockSize);
@@ -569,7 +580,7 @@ void NativeHost::handleSaveFile (juce::DynamicObject& message)
 {
     const auto name = message.getProperty ("name").toString();
     const auto base64 = message.getProperty ("data").toString();
-    const juce::MemoryBlock decoded = juce::MemoryBlock::fromBase64Encoding (base64);
+    const juce::MemoryBlock decoded = decodeBase64 (base64);
     auto block = std::make_shared<juce::MemoryBlock> (decoded);
 
     const auto suggested = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
