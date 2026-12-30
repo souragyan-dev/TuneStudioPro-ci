@@ -57,12 +57,16 @@ jobs:
           $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg"
           $zip = Join-Path $env:RUNNER_TEMP "webview2.zip"
           Invoke-WebRequest -Uri $url -OutFile $zip
-          $dest = Join-Path $env:USERPROFILE ".nuget\packages\microsoft.web.webview2\$version"
+          $root = Join-Path $env:RUNNER_TEMP "webview2"
+          $dest = Join-Path $root "Microsoft.Web.WebView2.$version"
           Expand-Archive -Path $zip -DestinationPath $dest -Force
-          Write-Host "WebView2 $version installed to $dest"
+          $rootPosix = $root -replace '\\', '/'
+          "JUCE_WEBVIEW2_PACKAGE_LOCATION=$rootPosix" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "WebView2 $version in $rootPosix"
 
       - name: Configure
-        run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release -DTUNE_BUILD_DESKTOP=ON
+        shell: bash
+        run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release -DTUNE_BUILD_DESKTOP=ON ${JUCE_WEBVIEW2_PACKAGE_LOCATION:+-DJUCE_WEBVIEW2_PACKAGE_LOCATION="$JUCE_WEBVIEW2_PACKAGE_LOCATION"}
 
       - name: Build
         run: cmake --build build-desktop --config Release --parallel
