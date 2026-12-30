@@ -169,7 +169,6 @@ private:
     std::vector<Track> tracks;
     bool anySolo = false;
     double masterVolume = 1.0;
-    double masterGain = 1.0;
     std::vector<float> trackPeaks;
     float masterPeakL = 0.0f, masterPeakR = 0.0f;
     std::vector<double> trackLeft, trackRight;

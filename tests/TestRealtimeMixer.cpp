@@ -53,7 +53,7 @@ TEST (realtime_mixer_clip_start_and_gain)
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = std::min (block, total - pos);
-        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+        mixer.processBlock (pos, n, left.data() + pos, right.data() + pos);
     }
 
     CHECK_NEAR (left[95999], 0.0, 1e-6);
@@ -86,7 +86,7 @@ TEST (realtime_mixer_synth_notes_and_pan)
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = std::min (block, total - pos);
-        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+        mixer.processBlock (pos, n, left.data() + pos, right.data() + pos);
     }
 
     float peakLeft = 0.0f, peakRight = 0.0f;
@@ -149,7 +149,7 @@ TEST (realtime_mixer_automation_and_metering)
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = std::min (block, total - pos);
-        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+        mixer.processBlock (pos, n, left.data() + pos, right.data() + pos);
     }
 
     // the automation rises from silence to unity, so the end is clearly louder than the start
