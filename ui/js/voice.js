@@ -24,6 +24,8 @@ const NUMBER_WORDS = {
   یازده: 11, دوازده: 12, سیزده: 13, چهارده: 14, پانزده: 15, شانزده: 16, هفده: 17,
   هجده: 18, نوزده: 19, بیست: 20, سی: 30, چهل: 40, پنجاه: 50, شصت: 60, هفتاد: 70,
   هشتاد: 80, نود: 90, صد: 100,
+  یه: 1, دوو: 2, سێ: 3, چوار: 4, پێنج: 5, شەش: 6, حەوت: 7, هەشت: 8, نۆ: 9, دە: 10,
+  بیست: 20, سی: 30, چل: 40, پەنجا: 50, شەست: 60, حەوتا: 70, هەشتا: 80, نەوەد: 90, سەد: 100,
 };
 
 export function normalizeCommand(text) {
@@ -56,19 +58,21 @@ export function detectLanguage(text) {
 
 /**
  * Phrase → canonical English command. Applied to the normalised transcript
- * before parsing, so every command works in every language. Kurdish (Sorani and
- * Kurmanji) is built in; Hawrami and any local wording come from the custom
- * lexicon the user edits in the voice panel (stored in localStorage).
+ * before parsing. English technical words (drums, bass, export, decibel, line,
+ * clip …) are never translated — only the verbs come from the language:
+ * Sorani and Persian verbs are built in, and Hawrami (or any local wording)
+ * comes from the custom lexicon the user edits in the voice panel.
  */
 const PHRASE_ALIASES = [
-  // ── Kurdish · Sorani ──────────────────────────────────────────────────
+  // ── Kurdish · Sorani verbs ────────────────────────────────────────────
   ['پەخش بکە', 'play'], ['پەخشکردن', 'play'], ['پەخش', 'play'], ['لێی بدە', 'play'], ['لێبدە', 'play'], ['ژەنین', 'play'],
   ['بوەستە', 'stop'], ['بوەستێنە', 'stop'], ['وەستان', 'stop'], ['ڕاگرە', 'stop'], ['ڕایگرە', 'stop'],
   ['وەستانی کاتی', 'pause'], ['پاوز', 'pause'],
   ['تۆمار بکە', 'record'], ['تۆمارکردن', 'record'], ['تۆمار', 'record'],
   ['بێ دەنگ بکە', 'mute'], ['بێدەنگ بکە', 'mute'], ['بێدەنگ', 'mute'], ['بێ دەنگ', 'mute'],
+  ['بێدەنگ مەکە', 'unmute'], ['سۆلۆ مەکە', 'unsolo'],
   ['سۆلۆ بکە', 'solo'], ['سۆلۆ', 'solo'],
-  ['بەرز بکەرەوە', 'turn up'], ['بەرز بکە', 'turn up'], ['بەرزتر', 'turn up'], ['زیاد بکە', 'turn up'], ['بلندتر', 'turn up'],
+  ['بەرز بکەرەوە', 'turn up'], ['بەرز بکە', 'turn up'], ['بەرزتر', 'turn up'], ['بلندتر', 'turn up'], ['زیاد بکە', 'turn up'],
   ['کەم بکەرەوە', 'turn down'], ['کەم بکە', 'turn down'], ['نزم بکەرەوە', 'turn down'], ['نزم بکە', 'turn down'], ['نزمتر', 'turn down'], ['کەمتر', 'turn down'],
   ['چەپ', 'left'], ['ڕاست', 'right'], ['ناوەڕاست', 'center'],
   ['پاشەکەوت بکە', 'save'], ['پاشەکەوتکردن', 'save'], ['پاشەکەوت', 'save'],
@@ -87,24 +91,15 @@ const PHRASE_ALIASES = [
   ['کوانتایز', 'quantize'],
   ['میکسەر', 'mixer'], ['هێڵی کات', 'arrange'], ['تایملاین', 'arrange'],
   ['یارمەتی', 'help'],
-  ['تراک', 'track'], ['بێدەنگ مەکە', 'unmute'], ['سۆلۆ مەکە', 'unsolo'],
-  ['ڕیڤێرب', 'reverb'], ['ریڤێرب', 'reverb'], ['ڕێڤەرب', 'reverb'],
+  ['تراک', 'track'], ['لاین', 'lane'], ['لەین', 'lane'], ['line', 'lane'],
+  ['ڕیڤێرب', 'reverb'], ['ریڤێرب', 'reverb'],
   ['کلیپەکە دووبارە بکە', 'duplicate clip'], ['کلیپ بسڕەوە', 'delete clip'],
   ['گەورەتر', 'zoom in'], ['بچووکتر', 'zoom out'],
-  ['تەپڵ', 'drums'], ['طەپڵ', 'drums'], ['درام', 'drums'], ['درامز', 'drums'],
-  ['گۆرانیبێژ', 'vocal'], ['گۆرانی', 'vocal'], ['ڤۆکال', 'vocal'], ['دەنگی', 'vocal'],
-  ['کیبۆرد', 'keys'], ['پیانۆ', 'piano'], ['گیتار', 'guitar'], ['سینت', 'synth'], ['پد', 'pad'],
-  // ── Kurdish · Kurmanji (Latin) ────────────────────────────────────────
-  ['bilîz', 'play'], ['lê de', 'play'], ['lêde', 'play'], ['jenîn', 'play'],
-  ['rawestîne', 'stop'], ['rawestan', 'stop'], ['rawestîne', 'stop'],
-  ['pauze', 'pause'], ['bêdeng bike', 'mute'], ['bê deng bike', 'mute'],
-  ['solo bike', 'solo'], ['bilind bike', 'turn up'], ['bilindtir', 'turn up'], ['zêde bike', 'turn up'],
-  ['kêm bike', 'turn down'], ['nizm bike', 'turn down'], ['nizmtir', 'turn down'],
-  ['çep', 'left'], ['rast', 'right'], ['navend', 'center'],
-  ['qeyd bike', 'record'], ['tomar bike', 'save'], ['tomar', 'save'],
-  ['derxîne', 'export'], ['derxistin', 'export'],
-  ['vegerre', 'undo'], ['vegerandin', 'undo'], ['dubare bike', 'loop on'], ['loop bike', 'loop on'],
-  ['lez', 'tempo'], ['stranbêj', 'vocal'], ['deng', 'vocal'], ['stran', 'vocal'],
+  // ── Persian verb forms (English terms stay English) ───────────────────
+  ['ببر بالا', 'turn up'], ['بیار بالا', 'turn up'], ['بالا ببر', 'turn up'], ['بالا ببرە', 'turn up'],
+  ['ببر پایین', 'turn down'], ['بیار پایین', 'turn down'], ['پایین بیار', 'turn down'], ['پایین بکە', 'turn down'],
+  ['اضافه کن', 'add'], ['اضافه بکە', 'add'], ['زیاد کن', 'turn up'], ['کم کن', 'turn down'], ['کەم کن', 'turn down'],
+  ['باز کن', 'open'],
 ];
 
 function readCustomLexicon() {
@@ -160,6 +155,12 @@ function applyAliases(text, aliases) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+/** Drops filler words so "save بکە" becomes "save" and anchored commands still match. */
+function stripFillers(text) {
+  const fillers = new Set(['بکە', 'بکەن', 'بکەوە', 'please', 'لطفا', 'please', 'ئێستا', 'ئە']);
+  return text.split(' ').filter((token) => token && !fillers.has(token)).join(' ').trim();
+}
+
 /** Reads a number from digits or words ("bar sixteen", "میزان ۱۶", "twenty"). */
 export function readNumber(text) {
   const digit = text.match(/-?\d+(\.\d+)?/);
@@ -184,15 +185,16 @@ export function readNumber(text) {
   return null;
 }
 
-// Instrument words in Persian and Kurdish that should find tracks named in English.
+// English track names stay as they are; these are only the ways the same English
+// words are typed in Persian script, so "درامز" finds a track called "Drums".
 const TRACK_ALIASES = [
-  ['drum', ['درام', 'درامز', 'درامها', 'کیک', 'kick', 'snare', 'تەپڵ', 'طەپڵ', 'تەپڵەکان', 'درام']],
+  ['drum', ['درام', 'درامز', 'درامها', 'کیک', 'kick', 'snare']],
   ['bass', ['باس', 'بیس']],
-  ['vocal', ['وکال', 'وکالز', 'خواننده', 'آواز', 'گۆرانیبێژ', 'گۆرانی', 'ڤۆکال', 'دەنگ', 'stranbêj', 'stran']],
+  ['vocal', ['وکال', 'وکالز', 'خواننده', 'آواز']],
   ['pad', ['پد']],
   ['guitar', ['گیتار']],
-  ['piano', ['پیانو', 'پیانۆ']],
-  ['key', ['کیبورد', 'کیبۆرد', 'کەیبۆرد']],
+  ['piano', ['پیانو']],
+  ['key', ['کیبورد']],
   ['synth', ['سینت', 'سینتی']],
   ['perc', ['پرکاشن', 'کوبهای']],
   ['string', ['استرینگ']],
@@ -293,7 +295,7 @@ export const VOICE_HELP = [
   'open mixer · arrange view · zoom in / zoom out',
   'undo · redo · save · export mixdown · what can I say',
   'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
-  'و کوردی: «پەخش بکە»، «بوەستە»، «تۆمار بکە»، «بێدەنگ بکە»، «تەپڵ بەرز بکە»، «تەپڵ کەم بکە»، «میزانی ٤»، «لووپ بکە»، «میکسەر»، «گەڕاندنەوە».',
+  'و کوردی (English words stay as they are): «پەخش بکە»، «بوەستە»، «drums بەرز بکە»، «drums کم بکە»، «export بکە»، «drums بێدەنگ بکە»، «میزانی ٤»، «لووپ بکە»، «میکسەر»، «گەڕاندنەوە».',
   'هەورامی و هر دیالێکتی تر: لە «Lexicon…» وشەکانت بنووسە، بۆ نموونە «بەرز بکە = turn up».',
 ];
 
@@ -312,7 +314,7 @@ export function runVoiceCommand(rawText, ctx) {
   const { store, engine, app } = ctx;
   const original = String(rawText || '').trim();
   const normalized = normalizeCommand(original);
-  const text = applyAliases(normalized, [...readCustomLexicon(), ...PHRASE_ALIASES]);
+  const text = stripFillers(applyAliases(normalized, [...readCustomLexicon(), ...PHRASE_ALIASES]));
   const persian = hasPersian(original);
   const lang = detectLanguage(original);
   if (!text) {
@@ -405,14 +407,25 @@ export function runVoiceCommand(rawText, ctx) {
   if (/^(open )?(mixer|mix view)|^(برو )?میکسر/.test(text)) { app.setView('mix'); return say('Mixer.', 'نمای میکسر.', 'میکسەر.'); }
   if (/^(arrange|arrange view|تایم‌لاین|آرنج|نمای تنظیم)/.test(text)) { app.setView('arrange'); return say('Arrange view.', 'نمای تایم‌لاین.', 'هێڵی کات.'); }
 
+  // ── takes lanes ───────────────────────────────────────────────────────
+  if (/\blanes?\b/.test(text)) {
+    const track = matchTrack(store, text);
+    if (!track) return fail('Which track?', 'کدام ترک؟', 'کام تراک؟');
+    actions.toggleLanes(store, track.id);
+    return say(`Take lanes on ${track.name}.`, `لاین‌های ${track.name} باز/بسته شد.`, `لاینەکانی ${track.name} گۆڕان.`);
+  }
+
   // ── tracks ────────────────────────────────────────────────────────────
   if (/(add|new|create).*(instrument|synth|midi).*track|ترک (ساز|سینت|میدی)|ساز جدید/.test(text)) {
     const track = actions.addInstrumentTrack(store);
     return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`, `تراکی ${track.name} زیاد کرا.`);
   }
-  if (/(add|new|create).*(audio )?track|ترک (صوتی )?جدید|ترک جدید/.test(text)) {
-    const track = actions.addTrack(store);
-    return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`, `تراکی ${track.name} زیاد کرا.`);
+  if (/(add|new|create).*(audio )?track|track.*(add|new|create)|ترک (صوتی )?جدید|ترک جدید/.test(text)) {
+    const number = readNumber(text);
+    const count = number ? Math.max(1, Math.min(8, Math.round(number.value))) : 1;
+    let track = null;
+    for (let i = 0; i < count; i++) track = actions.addTrack(store);
+    return say(`${count} track${count > 1 ? 's' : ''} added.`, `${count} ترک اضافه شد.`, `${count} تراک زیاد کرا.`);
   }
   if (/(delete|remove).*track|ترک.*(حذف|پاک)/.test(text)) {
     const track = matchTrack(store, text);
@@ -511,7 +524,7 @@ export function runVoiceCommand(rawText, ctx) {
     const track = matchTrack(store, text);
     const number = readNumber(text);
     if (!track || !number) return fail('Say something like "volume of bass to -6 dB".', 'مثلاً بگو «ولوم باس رو منفی ۶ دسی‌بل کن».');
-    const negative = /minus|منفی/.test(text) && number.value > 0;
+    const negative = /minus|منفی|مەنفی|نێگەتیڤ/.test(text) && number.value > 0;
     const value = clampDb(negative ? -Math.abs(number.value) : number.value);
     actions.commitParameter(store, track.id, 'volume', value);
     return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`, `${track.name} بوو بە ${value.toFixed(1)} dB.`);
@@ -560,7 +573,7 @@ export function runVoiceCommand(rawText, ctx) {
 }
 
 function readDelta(text) {
-  const db = text.match(/(\d+(?:\.\d+)?)\s*(db|دس[یي]\s*بل)/i);
+  const db = text.match(/(\d+(?:\.\d+)?)\s*(db|decibels?|دس[یي]\s*ب[یي]ل)/i);
   if (db) return Math.min(24, Math.max(0.5, Number(db[1])));
   const percent = text.match(/(\d+)\s*(%|percent|درصد)/);
   if (percent) return Math.min(24, Number(percent[1]) * 0.1);

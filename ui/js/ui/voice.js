@@ -40,7 +40,6 @@ export function createVoiceUI({ store, engine, app }) {
   el('option', { value: 'en-US' }, 'English'),
   el('option', { value: 'fa-IR' }, 'فارسی'),
   el('option', { value: 'ckb-IQ' }, 'کوردی · سۆرانی'),
-  el('option', { value: 'kmr-TR' }, 'Kurdî · Kurmancî'),
   el('option', { value: 'haw-IR' }, 'هەورامی'),
   );
 
