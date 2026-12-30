@@ -1,0 +1,555 @@
+// Tune Studio Pro — application bootstrap: store, engine, panels, status bar and
+// the dialogs (export, recovery, project open/save).
+
+import {
+  Store, createProject, createTrack, createClip, ticksToSamples, samplesToTicks,
+  TICKS_PER_QUARTER, barTicks, formatBars, formatTime, newId,
+} from './store.js';
+import { el, toast, openDialog, promptDialog, clamp, fmtDb } from './controls.js';
+import { AudioEngine } from './audio/engine.js';
+import { NativeEngine } from './audio/engine-native.js';
+import { createHostBridge, base64ToBytes } from './host.js';
+import { exportMixdown } from './audio/export.js';
+import {
+  ensureBuiltin, mediaRegistry, registerRecording, resampleChannels, registerEntry,
+} from './media.js';
+import { openAudioSettingsDialog, openSessionDialog } from './dialogs.js';
+import {
+  saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
+} from './projectfile.js';
+import { createToolbar } from './ui/toolbar.js';
+import { createBrowser } from './ui/browser.js';
+import { createInspector } from './ui/inspector.js';
+import { createTimeline } from './ui/timeline.js';
+import { createEditor } from './ui/editor.js';
+import { createMixerUI } from './ui/mixer.js';
+import { createKeys } from './ui/keys.js';
+import { showHistoryDialog } from './ui/undopanel.js';
+import * as actions from './actions.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const store = new Store();
+store.panels = {
+  browser: window.innerWidth > 900,
+  inspector: window.innerWidth > 900,
+  editor: true,
+};
+// Inside the desktop app (macOS / Windows) the C++ engine owns the audio device;
+// in the browser preview the WebAudio engine does. Same interface either way.
+const hostBridge = createHostBridge();
+const engine = hostBridge ? new NativeEngine(store, hostBridge) : new AudioEngine(store);
+const mainEl = document.querySelector('.main');
+const arrangeEl = document.getElementById('arrange');
+const mixerEl = document.getElementById('mixer');
+const statusEl = document.getElementById('statusbar');
+
+let toolbar = null;
+let timeline = null;
+let editorUI = null;
+let browserUI = null;
+let inspectorUI = null;
+let mixerUI = null;
+
+// ── panels and view ──────────────────────────────────────────────────────
+function applyPanels() {
+  mainEl.classList.toggle('no-browser', !store.panels.browser);
+  mainEl.classList.toggle('no-inspector', !store.panels.inspector);
+}
+
+function setView(view) {
+  store.view = view;
+  const isMix = view === 'mix';
+  arrangeEl.hidden = isMix;
+  mixerEl.hidden = !isMix;
+  store.emit('view');
+}
+
+// ── media preparation ────────────────────────────────────────────────────
+async function prepareMedia(project) {
+  for (const media of project.media || []) {
+    const existing = mediaRegistry.get(media.id);
+    if (existing && existing.sampleRate === project.sampleRate) continue;
+    if (media.kind === 'builtin' || (media.id || '').startsWith('builtin:')) {
+      await ensureBuiltin(media.builtinId || media.id, project.sampleRate);
+    }
+  }
+}
+
+// ── recording ────────────────────────────────────────────────────────────
+async function toggleRecord() {
+  if (store.transport.recording) {
+    store.transport.recording = false;
+    store.emit('transport');
+    engine.stopRecording();
+    engine.stop();
+    return;
+  }
+  try {
+    await engine.ensure();
+    const project = store.project;
+    if (store.record.countIn) {
+      const beatMs = 60000 / project.tempo.bpm;
+      const beats = project.tempo.timeNumerator;
+      for (let i = 0; i < beats; i++) {
+        engine.click(i === 0);
+        await sleep(beatMs);
+      }
+    }
+    await engine.startRecording({
+      channels: store.record.inputChannels || 1,
+      monitor: store.record.monitor,
+    });
+    store.transport.recording = true;
+    store.emit('transport');
+    if (!store.transport.playing) await engine.play();
+  } catch (error) {
+    console.warn(error);
+    toast(error?.message ? `Recording: ${error.message}` : 'Could not open the audio input');
+  }
+}
+
+store.on('recorded', async (data) => {
+  store.transport.recording = false;
+  store.emit('transport');
+  if (!data) {
+    toast('Nothing was recorded');
+    return;
+  }
+  const project = store.project;
+  const sr = project.sampleRate;
+  const bpm = project.tempo.bpm;
+
+  let channels = data.channels;
+  if (data.sampleRate !== sr) {
+    channels = await resampleChannels(channels, data.sampleRate, sr);
+  }
+
+  const takeNumber = project.tracks.filter((t) => t.name.startsWith('Take')).length + 1;
+  const entry = registerRecording(channels, sr, `Take ${takeNumber}`);
+
+  let startTick = Math.max(0, samplesToTicks(data.startSample, bpm, sr));
+  let lengthTicks = Math.max(1, Math.round((entry.seconds * bpm * TICKS_PER_QUARTER) / 60));
+  let offsetTicks = 0;
+
+  if (store.record.punch && project.loop.enabled && project.loop.endTicks > project.loop.startTicks) {
+    const pStart = project.loop.startTicks;
+    const pEnd = project.loop.endTicks;
+    const clipEnd = startTick + lengthTicks;
+    const from = Math.max(startTick, pStart);
+    const to = Math.min(clipEnd, pEnd);
+    if (to > from) {
+      offsetTicks = from - startTick;
+      startTick = from;
+      lengthTicks = to - from;
+    } else {
+      toast('The take does not overlap the punch range');
+      return;
+    }
+  }
+
+  const clip = createClip({
+    name: entry.name,
+    source: entry.id,
+    startTicks: startTick,
+    lengthTicks,
+    offsetTicks,
+  });
+
+  let targetTrackId = null;
+  store.do('Record take', (draft) => {
+    let track = draft.tracks.find((t) => t.armed) || null;
+    if (!track) {
+      track = createTrack(draft.tracks.length, entry.name);
+      draft.tracks.push(track);
+    }
+    track.clips.push(clip);
+    draft.media.push({ id: entry.id, name: entry.name, kind: 'record', category: 'Recordings' });
+    targetTrackId = track.id;
+  });
+  if (targetTrackId) store.selectTrack(targetTrackId);
+  store.selectClips([clip.id]);
+  toast(`Recorded ${entry.name} (${entry.seconds.toFixed(2)}s)`);
+});
+
+// ── project actions ──────────────────────────────────────────────────────
+async function saveProject() {
+  try {
+    const name = await saveProjectBundle(store);
+    toast(`Saved ${name}`);
+    toolbar?.refresh();
+  } catch (error) {
+    toast(`Save failed: ${error.message}`);
+  }
+}
+
+async function openProjectBytes(bytes) {
+  try {
+    const project = await openProjectBundle(bytes, ensureBuiltin);
+    await prepareMedia(project);
+    engine.sentSources.clear();
+    store.replaceProject(project, 'Open project');
+    toast(`Opened ${project.name}`);
+    toolbar?.refresh();
+  } catch (error) {
+    console.warn(error);
+    toast(`Could not open: ${error.message}`);
+  }
+}
+
+function openProject() {
+  if (hostBridge) {
+    hostBridge.openFile();
+    return;
+  }
+  const input = el('input', { type: 'file', accept: '.zip,.tune.zip,application/zip', style: { display: 'none' } });
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    await openProjectBytes(await file.arrayBuffer());
+  });
+  document.body.append(input);
+  input.click();
+}
+
+function exportMix() {
+  const depthSelect = el('select', { class: 'input' },
+    el('option', { value: '24' }, '24-bit PCM (delivery standard)'),
+    el('option', { value: '32' }, '32-bit float (mastering)'),
+  );
+  const rangeSelect = el('select', { class: 'input' },
+    el('option', { value: 'all' }, 'Whole project'),
+    el('option', { value: 'loop' }, 'Loop range'),
+  );
+  if (!store.project.loop.enabled) rangeSelect.querySelector('option[value="loop"]').disabled = true;
+
+  const dialog = openDialog({
+    title: 'Export mixdown',
+    body: el('div', {},
+      el('div', { class: 'form-row' }, el('span', { class: 'mini-label' }, 'Format'), depthSelect),
+      el('div', { class: 'form-row' }, el('span', { class: 'mini-label' }, 'Range'), rangeSelect),
+      el('div', { class: 'hint-text' },
+        'Renders through the same mixer the worklet uses, prints a loudness report (BS.1770 / EBU R128) and downloads the WAV file.'),
+    ),
+    footer: [
+      el('button', { class: 'btn', onclick: () => dialog.close() }, 'Cancel'),
+      el('button', {
+        class: 'btn active',
+        onclick: async () => {
+          const bitDepth = Number(depthSelect.value);
+          const useLoop = rangeSelect.value === 'loop';
+          dialog.close();
+          toast('Rendering mixdown…');
+          await sleep(30);
+          try {
+            const result = await exportMixdown(store, {
+              bitDepth,
+              range: useLoop ? { startTicks: store.project.loop.startTicks, endTicks: store.project.loop.endTicks } : null,
+            });
+            const lufs = Number.isFinite(result.lufsI) ? `${result.lufsI.toFixed(1)} LUFS` : '—';
+            const tp = Number.isFinite(result.truePeakDb) ? `${result.truePeakDb.toFixed(2)} dBTP` : '—';
+            const report = openDialog({
+              title: 'Mixdown ready',
+              body: el('div', {},
+                el('div', { class: 'hint-text' }, `${result.filename}`),
+                el('div', { class: 'lufs-readout', style: { padding: '10px 0 0' } },
+                  el('div', {}, el('div', { class: 'cap' }, 'Duration'), el('div', { class: 'val' }, `${result.seconds.toFixed(1)}s`)),
+                  el('div', {}, el('div', { class: 'cap' }, 'Integrated'), el('div', { class: 'val' }, lufs)),
+                  el('div', {}, el('div', { class: 'cap' }, 'True peak'), el('div', { class: 'val' }, tp)),
+                )),
+              footer: [el('button', { class: 'btn active', onclick: () => report.close() }, 'Close')],
+            });
+          } catch (error) {
+            toast(error.message || 'Export failed');
+          }
+        },
+      }, 'Export'),
+    ],
+  });
+}
+
+// ── status bar ───────────────────────────────────────────────────────────
+function buildStatusBar() {
+  const snapSelect = el('select', { title: 'Snap to grid', onchange: (e) => { store.snap = e.target.value; } });
+  for (const [value, label] of [['bar', 'Snap: Bar'], ['beat', 'Snap: Beat'], ['half', 'Snap: 1/2 Beat'], ['quarter', 'Snap: 1/4 Beat'], ['off', 'Snap: Off']]) {
+    const option = el('option', { value }, label);
+    if (value === store.snap) option.selected = true;
+    snapSelect.append(option);
+  }
+
+  const makeToggle = null;
+
+  const countInBtn = el('button', { class: 'btn sm', title: 'One bar of clicks before recording', onclick: () => { store.record.countIn = !store.record.countIn; countInBtn.classList.toggle('active', store.record.countIn); } }, 'Count-in');
+  const monitorBtn = el('button', { class: 'btn sm', title: 'Monitor the audio input while recording', onclick: () => { store.record.monitor = !store.record.monitor; monitorBtn.classList.toggle('active', store.record.monitor); } }, 'Monitor');
+  const punchBtn = el('button', { class: 'btn sm', title: 'Punch in/out using the loop range', onclick: () => { store.record.punch = !store.record.punch; punchBtn.classList.toggle('active', store.record.punch); } }, 'Punch');
+
+  const hint = el('div', { class: 'hint' }, 'Press Space to play, R to record, S to split. Drag sounds from the browser onto the timeline.');
+  const engineLabel = el('span', { class: 'sb-item readout dim' }, 'Audio engine idle');
+
+  statusEl.append(
+    hint,
+    el('span', { class: 'sb-item' }, countInBtn, monitorBtn, punchBtn),
+    el('span', { class: 'sb-item' }, snapSelect),
+    el('span', { class: 'sb-item' },
+      el('button', { class: 'btn sm', title: 'Zoom out', onclick: () => timeline.zoom(-1) }, '−'),
+      el('button', { class: 'btn sm', title: 'Zoom in', onclick: () => timeline.zoom(1) }, '+'),
+    ),
+    engineLabel,
+  );
+
+  store.on('meters', (m) => {
+    if (!m) return;
+    engineLabel.textContent = engine.ready ? `Engine ${store.project.sampleRate / 1000} kHz · ${Math.round(m.cpu || 0)}%` : 'Audio engine idle';
+  });
+  store.on('recording', (recording) => {
+    engineLabel.textContent = recording ? 'Recording…' : 'Audio engine ready';
+  });
+}
+
+// ── app object given to the UI modules ───────────────────────────────────
+const app = {
+  async togglePlay() {
+    try {
+      if (store.transport.playing) engine.pause();
+      else await engine.play();
+      toolbar?.refreshTransport();
+    } catch (error) {
+      toast(error?.message || 'Audio could not start');
+    }
+  },
+  stop() {
+    engine.stop();
+    toolbar?.refreshTransport();
+  },
+  toggleRecord,
+  setView,
+  togglePanel(name) {
+    store.panels[name] = !store.panels[name];
+    applyPanels();
+    store.emit('view');
+  },
+  undo() { if (!store.undo()) toast('Nothing to undo'); },
+  redo() { if (!store.redo()) toast('Nothing to redo'); },
+  saveProject,
+  openProject,
+  exportMix,
+  renameProject() {
+    promptDialog('Rename project', 'Project name', store.project.name, (value) => {
+      if (value.trim()) actions.updateProject(store, { name: value.trim() }, 'Rename project');
+    });
+  },
+  showHistory() { showHistoryDialog(store); },
+  dropMediaOnTimeline(entry, x, y) { timeline?.handleMediaDrop(entry, x, y); },
+  locateStart() { engine.seek(0); },
+  zoom(direction) { timeline?.zoom(direction); },
+  openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
+  openSession() { openSessionDialog({ store, hostBridge }); },
+  openPluginEditor(insertId) {
+    if (hostBridge) hostBridge.openPluginEditor(insertId);
+    else toast('VST3 / AU plugins run in the desktop app');
+  },
+  scanPlugins() {
+    if (hostBridge) {
+      toast('Scanning plugins…');
+      hostBridge.scanPlugins();
+    } else toast('VST3 / AU scanning runs in the desktop app');
+  },
+};
+
+// ── native takes and MIDI input ──────────────────────────────────────────
+async function handleNativeTake(message) {
+  store.transport.recording = false;
+  store.emit('transport');
+  try {
+    const project = store.project;
+    const sr = project.sampleRate;
+    const bytes = base64ToBytes(message.data);
+    const ctx = new OfflineAudioContext(2, 1, sr);
+    const decoded = await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    const channels = [];
+    for (let c = 0; c < Math.min(2, decoded.numberOfChannels); c++) channels.push(decoded.getChannelData(c).slice());
+    const takeNumber = project.tracks.filter((t) => t.name.startsWith('Take')).length + 1;
+    const entry = registerRecording(channels, decoded.sampleRate, `Take ${takeNumber}`);
+    const bpm = project.tempo.bpm;
+    const startTick = Math.max(0, samplesToTicks(message.startSample || 0, bpm, sr));
+    const lengthTicks = Math.max(1, Math.round((entry.seconds * bpm * TICKS_PER_QUARTER) / 60));
+    const clip = createClip({ name: entry.name, source: entry.id, startTicks: startTick, lengthTicks });
+
+    let targetTrackId = null;
+    store.do('Record take', (draft) => {
+      let track = draft.tracks.find((t) => t.armed);
+      if (!track) {
+        track = createTrack(draft.tracks.length, entry.name);
+        draft.tracks.push(track);
+      }
+      track.clips.push(clip);
+      draft.media.push({ id: entry.id, name: entry.name, kind: 'record', category: 'Recordings' });
+      targetTrackId = track.id;
+    });
+    if (targetTrackId) store.selectTrack(targetTrackId);
+    store.selectClips([clip.id]);
+    toast(`Recorded ${entry.name} (${entry.seconds.toFixed(2)}s)`);
+  } catch (error) {
+    console.warn(error);
+    toast('The recorded take could not be decoded');
+  }
+}
+
+function handleMidiMessage(event) {
+  const [status, pitch, velocity] = event.data;
+  const kind = status & 0xf0;
+  const selected = store.findTrack(store.selection.trackId);
+  const target = (selected && selected.kind === 'instrument') ? selected : store.project.tracks.find((t) => t.kind === 'instrument');
+  if (!target) return;
+  if (kind === 0x90 && velocity > 0) engine.noteOn(target.id, pitch, velocity / 127);
+  else if (kind === 0x80 || (kind === 0x90 && velocity === 0)) engine.noteOff(target.id, pitch);
+}
+
+async function initMidiInput() {
+  if (typeof navigator === 'undefined' || !navigator.requestMIDIAccess) return;
+  try {
+    const access = await navigator.requestMIDIAccess();
+    const attach = () => {
+      for (const input of access.inputs.values()) input.onmidimessage = handleMidiMessage;
+    };
+    attach();
+    access.onstatechange = attach;
+  } catch (error) {
+    // MIDI access is optional; the on-screen keyboard still works.
+  }
+}
+
+// ── boot ─────────────────────────────────────────────────────────────────
+async function buildDemoProject() {
+  const project = createProject('Demo Session');
+  project.tempo.bpm = 120;
+  project.loop = { enabled: true, startTicks: 0, endTicks: 8 * TICKS_PER_QUARTER };
+
+  await ensureBuiltin('builtin:loop', project.sampleRate);
+  await ensureBuiltin('builtin:pad', project.sampleRate);
+
+  const drums = createTrack(0, 'Drums');
+  drums.volumeDb = -3;
+  drums.clips.push(createClip({ name: 'Luna Loop 120', source: 'builtin:loop', startTicks: 0, lengthTicks: 8 * TICKS_PER_QUARTER }));
+
+  const pad = createTrack(1, 'Pad');
+  pad.volumeDb = -9;
+  pad.pan = -0.15;
+  pad.sends.reverb = 0.25;
+  pad.clips.push(createClip({ name: 'Luna Pad Am', source: 'builtin:pad', startTicks: 0, lengthTicks: 16 * TICKS_PER_QUARTER }));
+
+  project.tracks = [drums, pad];
+  project.media = [
+    { id: 'builtin:loop', name: 'Luna Loop 120', kind: 'builtin', builtinId: 'builtin:loop', category: 'Loops' },
+    { id: 'builtin:pad', name: 'Luna Pad Am', kind: 'builtin', builtinId: 'builtin:pad', category: 'Keys' },
+  ];
+  store.replaceProject(project, 'Demo session');
+}
+
+async function offerRecovery() {
+  const saved = await readAutosave();
+  if (!saved || !saved.project) return;
+  const when = new Date(saved.savedAt).toLocaleString();
+  const dialog = openDialog({
+    title: 'Unsaved session found',
+    body: el('div', {},
+      el('div', { class: 'hint-text' }, `Tune Studio Pro found an autosave of "${saved.project.name}" from ${when}.`),
+    ),
+    footer: [
+      el('button', {
+        class: 'btn', onclick: () => { clearAutosave(); dialog.close(); },
+      }, 'Discard'),
+      el('button', {
+        class: 'btn active',
+        onclick: async () => {
+          dialog.close();
+          const project = saved.project;
+          await prepareMedia(project);
+          await restoreAutosaveMedia(project);
+          engine.sentSources.clear();
+          store.replaceProject(project, 'Autosave');
+          toast('Autosave restored');
+        },
+      }, 'Restore'),
+    ],
+  });
+}
+
+async function main() {
+  applyPanels();
+  await buildDemoProject();
+
+  toolbar = createToolbar({ store, engine, app });
+  timeline = createTimeline({ store, engine, app });
+  editorUI = createEditor({ store, engine, hostEl: timeline.editorEl });
+  browserUI = createBrowser({ store, engine, app });
+  inspectorUI = createInspector({ store, engine, app });
+  mixerUI = createMixerUI({ store, engine });
+  createKeys({ store, app });
+  buildStatusBar();
+  setView('arrange');
+
+  store.on('transport', () => toolbar?.refreshTransport());
+
+  const frame = (now) => {
+    toolbar?.tick(now);
+    timeline?.tick(now);
+    if (store.view === 'mix') mixerUI?.tick(now);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  setInterval(() => {
+    if (store.dirty) writeAutosave(store);
+  }, 20000);
+
+  window.addEventListener('beforeunload', () => { writeAutosave(store); });
+
+  // Handy for debugging from the browser console (and for automated smoke tests).
+  window.tune = { store, engine, app };
+
+  if (hostBridge) {
+    window.tuneHostSaveFile = (name, bytes, mime) => hostBridge.saveFile(name, bytes, mime);
+    hostBridge.onMessage((message) => {
+      switch (message.type) {
+        case 'fileContent': {
+          const bytes = base64ToBytes(message.data);
+          openProjectBytes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+          break;
+        }
+        case 'audioInfo':
+          store.emit('audioInfo', message);
+          break;
+        case 'plugins':
+          store.scannedPlugins = message.list || [];
+          browserUI?.refresh();
+          toast(`${store.scannedPlugins.length} plugins found`);
+          break;
+        case 'recordedTake':
+          handleNativeTake(message);
+          break;
+        case 'pluginLatency':
+          actions.setInsertLatency(store, message.insertId, message.latencySamples || 0);
+          break;
+        case 'pluginState':
+          actions.setInsertState(store, message.insertId, message.state || null);
+          break;
+        case 'recorded':
+          store.transport.recording = false;
+          store.emit('transport');
+          break;
+        default:
+          break;
+      }
+    });
+  }
+
+  await offerRecovery();
+  initMidiInput();
+}
+
+main().catch((error) => {
+  console.error(error);
+  toast(`Startup error: ${error.message}`);
+});

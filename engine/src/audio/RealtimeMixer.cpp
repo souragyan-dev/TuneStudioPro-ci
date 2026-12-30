@@ -1,0 +1,820 @@
+#include "tune/audio/RealtimeMixer.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tune
+{
+namespace
+{
+constexpr double kPiMixer = 3.14159265358979323846;
+
+inline double gainFromDb (double db) noexcept
+{
+    return db <= -119.0 ? 0.0 : std::pow (10.0, db / 20.0);
+}
+
+inline double panSide (double pan, bool rightSide) noexcept
+{
+    const double p = std::max (-1.0, std::min (1.0, pan));
+    const double angle = (p + 1.0) * 0.25 * kPiMixer;
+    return rightSide ? std::sin (angle) : std::cos (angle);
+}
+
+std::int64_t ticksToSampleCount (Tick ticks, double bpm, double sampleRate) noexcept
+{
+    const double tempo = bpm > 0.0 ? bpm : 120.0;
+    return static_cast<std::int64_t> (std::llround (static_cast<double> (ticks) * sampleRate * 60.0 / (tempo * kTicksPerQuarter)));
+}
+
+double automationAt (const std::vector<std::pair<Tick, double>>& points, double tick) noexcept
+{
+    if (points.empty())
+        return 0.0;
+    if (tick <= static_cast<double> (points.front().first))
+        return points.front().second;
+    if (tick >= static_cast<double> (points.back().first))
+        return points.back().second;
+
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        if (tick <= static_cast<double> (points[i].first))
+        {
+            const double span = static_cast<double> (points[i].first - points[i - 1].first);
+            if (span <= 0.0)
+                return points[i].second;
+            const double t = (tick - static_cast<double> (points[i - 1].first)) / span;
+            return points[i - 1].second + (points[i].second - points[i - 1].second) * t;
+        }
+    }
+    return points.back().second;
+}
+
+double envelopeAt (const std::vector<std::pair<double, double>>& points, double u) noexcept
+{
+    if (points.empty())
+        return 1.0;
+    if (u <= points.front().first)
+        return points.front().second;
+    if (u >= points.back().first)
+        return points.back().second;
+
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        if (u <= points[i].first)
+        {
+            const double span = points[i].first - points[i - 1].first;
+            if (span <= 0.0)
+                return points[i].second;
+            const double t = (u - points[i - 1].first) / span;
+            return points[i - 1].second + (points[i].second - points[i - 1].second) * t;
+        }
+    }
+    return points.back().second;
+}
+
+double waveValue (int wave, double phase) noexcept
+{
+    switch (wave)
+    {
+        case 1: return std::tanh (std::sin (phase) * 4.0) * 0.72;   // square
+        case 2: { const double t = std::fmod (phase / (2.0 * kPiMixer), 1.0); return 1.0 - 4.0 * std::fabs (t - 0.5); } // triangle
+        case 3: return std::sin (phase);                            // sine
+        default: { const double t = std::fmod (phase / (2.0 * kPiMixer), 1.0); return 2.0 * t - 1.0; } // saw
+    }
+}
+
+// RBJ biquad coefficients
+struct BiquadCoeffs { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
+
+BiquadCoeffs lowShelf (double freq, double gainDb, double sampleRate) noexcept
+{
+    const double A = std::pow (10.0, gainDb / 40.0);
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0), sw = std::sin (w0);
+    const double alpha = (sw / 2.0) * std::sqrt ((A + 1.0 / A) * (1.0 / 0.9 - 1.0) + 2.0);
+    const double two = 2.0 * std::sqrt (A) * alpha;
+    const double a0 = (A + 1.0) + (A - 1.0) * cw + two;
+    BiquadCoeffs c;
+    c.b0 = (A * ((A + 1.0) - (A - 1.0) * cw + two)) / a0;
+    c.b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+    c.b2 = (A * ((A + 1.0) - (A - 1.0) * cw - two)) / a0;
+    c.a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+    c.a2 = ((A + 1.0) + (A - 1.0) * cw - two) / a0;
+    return c;
+}
+
+BiquadCoeffs peaking (double freq, double gainDb, double q, double sampleRate) noexcept
+{
+    const double A = std::pow (10.0, gainDb / 40.0);
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0), sw = std::sin (w0);
+    const double alpha = sw / (2.0 * q);
+    const double a0 = 1.0 + alpha / A;
+    BiquadCoeffs c;
+    c.b0 = (1.0 + alpha * A) / a0;
+    c.b1 = (-2.0 * cw) / a0;
+    c.b2 = (1.0 - alpha * A) / a0;
+    c.a1 = (-2.0 * cw) / a0;
+    c.a2 = (1.0 - alpha / A) / a0;
+    return c;
+}
+
+BiquadCoeffs highShelf (double freq, double gainDb, double sampleRate) noexcept
+{
+    const double A = std::pow (10.0, gainDb / 40.0);
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0), sw = std::sin (w0);
+    const double alpha = (sw / 2.0) * std::sqrt ((A + 1.0 / A) * (1.0 / 0.9 - 1.0) + 2.0);
+    const double two = 2.0 * std::sqrt (A) * alpha;
+    const double a0 = (A + 1.0) - (A - 1.0) * cw + two;
+    BiquadCoeffs c;
+    c.b0 = (A * ((A + 1.0) + (A - 1.0) * cw + two)) / a0;
+    c.b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+    c.b2 = (A * ((A + 1.0) + (A - 1.0) * cw - two)) / a0;
+    c.a1 = (2.0 * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+    c.a2 = ((A + 1.0) - (A - 1.0) * cw - two) / a0;
+    return c;
+}
+
+inline double biquadProcess (double& z1, double& z2, const double* b, const double* a, double x) noexcept
+{
+    const double y = b[0] * x + z1;
+    z1 = b[1] * x - a[0] * y + z2;
+    z2 = b[2] * x - a[1] * y;
+    return y;
+}
+} // namespace
+
+//==============================================================================
+void LoudnessMeter::prepare (double newSampleRate)
+{
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    binSamples = std::max (1, static_cast<int> (std::lround (sampleRate * 0.1)));
+
+    {
+        const double f0 = 1681.974450955533;
+        const double G = 3.999843853973347;
+        const double Q = 0.7071752369554196;
+        const double K = std::tan (kPiMixer * f0 / sampleRate);
+        const double Vh = std::pow (10.0, G / 20.0);
+        const double Vb = std::pow (Vh, 0.4996667741545416);
+        const double a0 = 1.0 + K / Q + K * K;
+        const double b0 = (Vh + Vb * K / Q + K * K) / a0;
+        const double b1 = 2.0 * (K * K - Vh) / a0;
+        const double b2 = (Vh - Vb * K / Q + K * K) / a0;
+        const double a1 = 2.0 * (K * K - 1.0) / a0;
+        const double a2 = (1.0 - K / Q + K * K) / a0;
+        Biquad* filters[] = { &shelfL, &shelfR };
+        for (auto* f : filters)
+        {
+            f->b0 = b0; f->b1 = b1; f->b2 = b2; f->a1 = a1; f->a2 = a2;
+        }
+    }
+    {
+        const double f0 = 38.13547087602444;
+        const double Q = 0.5003270373238773;
+        const double K = std::tan (kPiMixer * f0 / sampleRate);
+        const double a0 = 1.0 + K / Q + K * K;
+        const double a1 = 2.0 * (K * K - 1.0) / a0;
+        const double a2 = (1.0 - K / Q + K * K) / a0;
+        Biquad* filters[] = { &hpL, &hpR };
+        for (auto* f : filters)
+        {
+            f->b0 = 1.0; f->b1 = -2.0; f->b2 = 1.0; f->a1 = a1; f->a2 = a2;
+        }
+    }
+    reset();
+}
+
+void LoudnessMeter::reset()
+{
+    shelfL.clear(); shelfR.clear(); hpL.clear(); hpR.clear();
+    bins.clear();
+    blocks.clear();
+    binFill = 0;
+    binEnergy = 0.0;
+}
+
+void LoudnessMeter::process (const float* left, const float* right, int numFrames)
+{
+    for (int i = 0; i < numFrames; ++i)
+    {
+        const double l = hpL.process (shelfL.process (static_cast<double> (left[i])));
+        const double r = hpR.process (shelfR.process (static_cast<double> (right[i])));
+        binEnergy += l * l + r * r;
+        if (++binFill >= binSamples)
+        {
+            pushBin (binEnergy / static_cast<double> (binSamples));
+            binEnergy = 0.0;
+            binFill = 0;
+        }
+    }
+}
+
+void LoudnessMeter::pushBin (double energy)
+{
+    bins.push_back (energy);
+    if (bins.size() > 40)
+        bins.erase (bins.begin());
+    if (bins.size() >= 4)
+    {
+        double sum = 0.0;
+        for (size_t i = bins.size() - 4; i < bins.size(); ++i)
+            sum += bins[i];
+        blocks.push_back (sum / 4.0);
+        if (blocks.size() > 4000)
+            blocks.erase (blocks.begin());
+    }
+}
+
+double LoudnessMeter::energyFor (int binCount) const
+{
+    if (static_cast<int> (bins.size()) < binCount || binCount <= 0)
+        return 0.0;
+    double sum = 0.0;
+    for (size_t i = bins.size() - static_cast<size_t> (binCount); i < bins.size(); ++i)
+        sum += bins[i];
+    return sum / static_cast<double> (binCount);
+}
+
+double LoudnessMeter::momentary() const
+{
+    if (bins.size() < 4)
+        return -1000.0;
+    return -0.691 + 10.0 * std::log10 (std::max (energyFor (4), 1e-12));
+}
+
+double LoudnessMeter::shortTerm() const
+{
+    if (bins.size() < 30)
+        return -1000.0;
+    return -0.691 + 10.0 * std::log10 (std::max (energyFor (30), 1e-12));
+}
+
+double LoudnessMeter::integrated() const
+{
+    if (blocks.empty())
+        return -1000.0;
+
+    auto loudnessOf = [] (double energy) { return -0.691 + 10.0 * std::log10 (std::max (energy, 1e-12)); };
+
+    double sumAbs = 0.0;
+    int countAbs = 0;
+    for (double e : blocks)
+    {
+        if (loudnessOf (e) > -70.0) { sumAbs += e; ++countAbs; }
+    }
+    if (countAbs == 0)
+        return -1000.0;
+
+    const double relativeThreshold = loudnessOf (sumAbs / countAbs) - 10.0;
+    double sumRel = 0.0;
+    int countRel = 0;
+    for (double e : blocks)
+    {
+        if (loudnessOf (e) > relativeThreshold) { sumRel += e; ++countRel; }
+    }
+    if (countRel == 0)
+        return -1000.0;
+    return loudnessOf (sumRel / countRel);
+}
+
+//==============================================================================
+RealtimeMixer::RealtimeMixer() = default;
+
+void RealtimeMixer::prepare (double newSampleRate)
+{
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    meter.prepare (sampleRate);
+}
+
+void RealtimeMixer::setSource (const std::string& id, std::shared_ptr<const AudioBuffer> buffer)
+{
+    sources[id] = buffer;
+    for (auto& track : tracks)
+        if (track.isInstrument && track.samplerSource == id)
+            track.sampler = buffer;
+}
+
+void RealtimeMixer::setLiveParameters (double masterDb, double)
+{
+    masterVolume = gainFromDb (masterDb);
+}
+
+void RealtimeMixer::setProject (const Project& project)
+{
+    const double bpm = project.tempo.bpm > 0.0 ? project.tempo.bpm : 120.0;
+    ticksPerSample = (bpm * kTicksPerQuarter) / (sampleRate * 60.0);
+    masterVolume = gainFromDb (project.master.volumeDb);
+    anySolo = false;
+    tracks.clear();
+    liveNotes.clear();
+
+    for (const auto& src : project.tracks)
+    {
+        Track track;
+        track.id = src.id;
+        track.isInstrument = src.kind == TrackKind::Instrument;
+        track.mute = src.mute;
+        track.solo = src.solo;
+        anySolo = anySolo || src.solo;
+        track.volumeDb = src.volumeDb;
+        track.pan = src.pan;
+        track.send = src.reverbSend;
+
+        for (const auto& c : src.clips)
+        {
+            Clip clip;
+            clip.source = c.source;
+            clip.gain = c.gain;
+            clip.startSample = ticksToSampleCount (c.startTicks, bpm, sampleRate);
+            clip.lengthSamples = ticksToSampleCount (c.lengthTicks, bpm, sampleRate);
+            clip.offsetSamples = ticksToSampleCount (c.offsetTicks, bpm, sampleRate);
+            clip.fadeInSamples = ticksToSampleCount (c.fadeInTicks, bpm, sampleRate);
+            clip.fadeOutSamples = ticksToSampleCount (c.fadeOutTicks, bpm, sampleRate);
+            clip.rate = std::pow (2.0, c.pitchSemitones / 12.0);
+            clip.envelope = c.envelope;
+            track.clips.push_back (std::move (clip));
+        }
+
+        for (const auto& n : src.notes)
+        {
+            Note note;
+            note.pitch = n.pitch;
+            note.velocity = n.velocity;
+            note.startSample = ticksToSampleCount (n.tick, bpm, sampleRate);
+            note.endSample = ticksToSampleCount (n.tick + n.lengthTicks, bpm, sampleRate);
+            track.notes.push_back (note);
+        }
+
+        track.attack = src.instrument.attack;
+        track.sustain = src.instrument.sustain;
+        track.release = src.instrument.release;
+        track.detune = src.instrument.detune;
+        track.level = src.instrument.level;
+        track.samplerRootPitch = src.instrument.rootPitch;
+        if (src.instrument.wave == "square") track.wave = 1;
+        else if (src.instrument.wave == "tri") track.wave = 2;
+        else if (src.instrument.wave == "sine") track.wave = 3;
+        else track.wave = 0;
+        track.samplerSource = src.instrument.source;
+        if (! track.samplerSource.empty())
+        {
+            const auto it = sources.find (track.samplerSource);
+            if (it != sources.end())
+                track.sampler = it->second;
+        }
+
+        for (const auto& slot : src.inserts)
+        {
+            if (! slot.bypassed && slot.latencySamples > 0)
+                track.latency += slot.latencySamples;
+
+            Insert insert;
+            if (slot.type == "eq")
+            {
+                insert.type = 0;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "comp")
+            {
+                insert.type = 1;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else
+            {
+                continue; // plugin slots are processed through trackProcessor
+            }
+            insert.bypassed = slot.bypassed;
+            track.inserts.push_back (insert);
+        }
+
+        track.volAuto = src.volumeAutomation.mode != "off" && ! src.volumeAutomation.points.empty();
+        track.panAuto = src.panAutomation.mode != "off" && ! src.panAutomation.points.empty();
+        track.volPoints = src.volumeAutomation.points;
+        track.panPoints = src.panAutomation.points;
+
+        tracks.push_back (std::move (track));
+    }
+
+    int maxLatency = 0;
+    for (const auto& track : tracks)
+        maxLatency = std::max (maxLatency, track.latency);
+
+    for (auto& track : tracks)
+    {
+        const int delay = maxLatency - track.latency;
+        if (delay > 0)
+        {
+            track.delayL.assign (static_cast<size_t> (delay * 2), 0.0);
+            track.delayR.assign (static_cast<size_t> (delay * 2), 0.0);
+        }
+        track.delayPosL = 0;
+        track.delayPosR = 0;
+    }
+
+    trackPeaks.assign (tracks.size(), 0.0f);
+}
+
+void RealtimeMixer::applyDelay (Track& track, double* data, int numFrames, bool rightChannel)
+{
+    auto& buffer = rightChannel ? track.delayR : track.delayL;
+    if (buffer.empty())
+        return;
+    int& position = rightChannel ? track.delayPosR : track.delayPosL;
+    const int size = static_cast<int> (buffer.size());
+    const int delay = size / 2;
+    for (int i = 0; i < numFrames; ++i)
+    {
+        int readPos = position - delay;
+        if (readPos < 0)
+            readPos += size;
+        const double delayed = buffer[static_cast<size_t> (readPos)];
+        buffer[static_cast<size_t> (position)] = data[i];
+        position = (position + 1) % size;
+        data[i] = delayed;
+    }
+}
+
+void RealtimeMixer::renderClip (const Track&, const Clip& clip, std::int64_t from, std::int64_t to,
+                                std::int64_t startSample, double* left, double* right) const
+{
+    const auto it = sources.find (clip.source);
+    if (it == sources.end() || it->second == nullptr)
+        return;
+
+    const AudioBuffer& source = *it->second;
+    if (source.numChannels() <= 0 || source.numSamples() <= 0)
+        return;
+
+    const float* srcL = source.channel (0);
+    const float* srcR = source.numChannels() > 1 ? source.channel (1) : srcL;
+    const int srcLen = source.numSamples();
+    const std::int64_t clipEnd = clip.startSample + clip.lengthSamples;
+    const double lengthForEnvelope = static_cast<double> (std::max<std::int64_t> (1, clip.lengthSamples));
+    const bool hasEnvelope = ! clip.envelope.empty();
+    const double envStart = hasEnvelope ? envelopeAt (clip.envelope, static_cast<double> (from - clip.startSample) / lengthForEnvelope) : 1.0;
+    const double envEnd = hasEnvelope ? envelopeAt (clip.envelope, static_cast<double> (to - clip.startSample) / lengthForEnvelope) : 1.0;
+    const double blockSpan = static_cast<double> (std::max<std::int64_t> (1, to - from));
+
+    for (std::int64_t p = from; p < to; ++p)
+    {
+        const std::int64_t clipIndex = p - clip.startSample;
+        double env = clip.gain;
+        if (hasEnvelope)
+            env *= envStart + (envEnd - envStart) * (static_cast<double> (p - from) / blockSpan);
+        if (clip.fadeInSamples > 0 && clipIndex < clip.fadeInSamples)
+            env *= static_cast<double> (clipIndex) / static_cast<double> (clip.fadeInSamples);
+        if (clip.fadeOutSamples > 0)
+        {
+            const std::int64_t remaining = clipEnd - p;
+            if (remaining < clip.fadeOutSamples)
+                env *= std::max (0.0, static_cast<double> (remaining) / static_cast<double> (clip.fadeOutSamples));
+        }
+
+        const double srcPos = static_cast<double> (clip.offsetSamples) + static_cast<double> (clipIndex) * clip.rate;
+        const std::int64_t i0 = static_cast<std::int64_t> (std::floor (srcPos));
+        if (i0 < 0 || i0 >= srcLen)
+            continue;
+        const double frac = srcPos - static_cast<double> (i0);
+        const std::int64_t i1 = std::min<std::int64_t> (static_cast<std::int64_t> (srcLen) - 1, i0 + 1);
+        const int di = static_cast<int> (p - startSample);
+        left[di] += (static_cast<double> (srcL[i0]) * (1.0 - frac) + static_cast<double> (srcL[i1]) * frac) * env;
+        right[di] += (static_cast<double> (srcR[i0]) * (1.0 - frac) + static_cast<double> (srcR[i1]) * frac) * env;
+    }
+}
+
+void RealtimeMixer::renderNote (const Track& track, const Note& note, std::int64_t from, std::int64_t to,
+                                std::int64_t startSample, double* left, double* right) const
+{
+    const double sr = sampleRate;
+    const double velocity = note.velocity;
+
+    if (track.isInstrument && track.sampler != nullptr)
+    {
+        const AudioBuffer& source = *track.sampler;
+        if (source.numChannels() <= 0 || source.numSamples() <= 0)
+            return;
+        const float* sL = source.channel (0);
+        const float* sR = source.numChannels() > 1 ? source.channel (1) : sL;
+        const int srcLen = source.numSamples();
+        const double rate = std::pow (2.0, static_cast<double> (note.pitch - track.samplerRootPitch) / 12.0);
+        const double gain = velocity * 0.9;
+        for (std::int64_t p = from; p < to; ++p)
+        {
+            const double pos = static_cast<double> (p - note.startSample) * rate;
+            if (pos < 0.0)
+                continue;
+            const std::int64_t i0 = static_cast<std::int64_t> (pos);
+            if (i0 + 1 >= srcLen)
+                break;
+            const double frac = pos - static_cast<double> (i0);
+            const int di = static_cast<int> (p - startSample);
+            left[di] += (static_cast<double> (sL[i0]) * (1.0 - frac) + static_cast<double> (sL[i0 + 1]) * frac) * gain;
+            right[di] += (static_cast<double> (sR[i0]) * (1.0 - frac) + static_cast<double> (sR[i0 + 1]) * frac) * gain;
+        }
+        return;
+    }
+
+    const double attack = std::max (0.001, track.attack);
+    const double decay = 0.12;
+    const double sustain = std::max (0.0, std::min (1.0, track.sustain));
+    const double release = std::max (0.005, track.release);
+    const double detune = track.detune;
+    const double frequency = 440.0 * std::pow (2.0, static_cast<double> (note.pitch - 69) / 12.0);
+    const double level = track.level * velocity;
+    const std::int64_t endSample = note.endSample;
+
+    for (std::int64_t p = from; p < to; ++p)
+    {
+        const double local = static_cast<double> (p - note.startSample) / sr;
+        const double remaining = static_cast<double> (endSample - p) / sr;
+        double env = 1.0;
+        if (local < attack)
+            env = local / attack;
+        else if (local < attack + decay)
+            env *= 1.0 - (1.0 - sustain) * ((local - attack) / decay);
+        else
+            env *= sustain;
+        if (remaining < release)
+            env *= std::max (0.0, remaining / release);
+        if (env <= 0.0)
+            continue;
+
+        const double p1 = 2.0 * kPiMixer * frequency * (1.0 - detune) * local;
+        const double p2 = 2.0 * kPiMixer * frequency * (1.0 + detune) * local;
+        const double p3 = 2.0 * kPiMixer * frequency * 0.5 * local;
+        const double v = (waveValue (track.wave, p1) + 0.55 * waveValue (track.wave, p2) + 0.35 * std::sin (p3)) * level * env;
+        const int di = static_cast<int> (p - startSample);
+        left[di] += v;
+        right[di] += v;
+    }
+}
+
+void RealtimeMixer::processInserts (Track& track, double* left, double* right, int numFrames)
+{
+    for (auto& insert : track.inserts)
+    {
+        if (insert.bypassed)
+            continue;
+
+        if (insert.type == 0)
+        {
+            const BiquadCoeffs stages[3] = {
+                lowShelf (180.0, insert.p0, sampleRate),
+                peaking (1000.0, insert.p1, 0.9, sampleRate),
+                highShelf (6500.0, insert.p2, sampleRate),
+            };
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                double* data = channel == 0 ? left : right;
+                for (int stage = 0; stage < 3; ++stage)
+                {
+                    double b[3] = { stages[stage].b0, stages[stage].b1, stages[stage].b2 };
+                    double a[2] = { stages[stage].a1, stages[stage].a2 };
+                    for (int i = 0; i < numFrames; ++i)
+                        data[i] = biquadProcess (insert.z1[stage][channel], insert.z2[stage][channel], b, a, data[i]);
+                }
+            }
+        }
+        else if (insert.type == 1)
+        {
+            const double threshold = insert.p0;
+            const double ratio = std::max (1.0, insert.p1);
+            const double makeup = gainFromDb (insert.p2);
+            const double slope = 1.0 / ratio - 1.0;
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.01 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.12 * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
+                const double over = db - threshold;
+                const double targetDb = over > 0.0 ? over * slope : 0.0;
+                const double coeff = targetDb < insert.env ? attackCoeff : releaseCoeff;
+                insert.env += (targetDb - insert.env) * coeff;
+                const double gain = gainFromDb (insert.env) * makeup;
+                left[i] *= gain;
+                right[i] *= gain;
+            }
+        }
+    }
+}
+
+void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float* outLeft, float* outRight)
+{
+    if (numFrames <= 0 || outLeft == nullptr || outRight == nullptr)
+        return;
+
+    if (static_cast<int> (trackLeft.size()) < numFrames)
+    {
+        trackLeft.assign (static_cast<size_t> (numFrames), 0.0);
+        trackRight.assign (static_cast<size_t> (numFrames), 0.0);
+    }
+    if (static_cast<int> (plugLeft.size()) < numFrames)
+    {
+        plugLeft.assign (static_cast<size_t> (numFrames), 0.0f);
+        plugRight.assign (static_cast<size_t> (numFrames), 0.0f);
+    }
+
+    for (int i = 0; i < numFrames; ++i)
+    {
+        outLeft[i] = 0.0f;
+        outRight[i] = 0.0f;
+    }
+
+    for (size_t ti = 0; ti < tracks.size(); ++ti)
+    {
+        Track& track = tracks[ti];
+        const bool audible = ! track.mute && (! anySolo || track.solo);
+        if (! audible)
+            continue;
+
+        double* left = trackLeft.data();
+        double* right = trackRight.data();
+        std::fill (left, left + numFrames, 0.0);
+        std::fill (right, right + numFrames, 0.0);
+
+        for (const auto& clip : track.clips)
+        {
+            const std::int64_t from = std::max<std::int64_t> (startSample, clip.startSample);
+            const std::int64_t to = std::min<std::int64_t> (startSample + numFrames, clip.startSample + clip.lengthSamples);
+            if (to > from)
+                renderClip (track, clip, from, to, startSample, left, right);
+        }
+
+        if (track.isInstrument)
+        {
+            for (const auto& note : track.notes)
+            {
+                const std::int64_t from = std::max<std::int64_t> (startSample, note.startSample);
+                const std::int64_t to = std::min<std::int64_t> (startSample + numFrames, note.endSample);
+                if (to > from)
+                    renderNote (track, note, from, to, startSample, left, right);
+            }
+
+            const auto live = liveNotes.find (track.id);
+            if (live != liveNotes.end())
+            {
+                for (const auto& note : live->second)
+                {
+                    const std::int64_t noteEnd = note.endSample >= 0 ? note.endSample : note.startSample + static_cast<std::int64_t> (sampleRate * 30.0);
+                    const std::int64_t from = std::max<std::int64_t> (startSample, note.startSample);
+                    const std::int64_t to = std::min<std::int64_t> (startSample + numFrames, noteEnd);
+                    if (to <= from)
+                        continue;
+                    Note rendered;
+                    rendered.pitch = note.pitch;
+                    rendered.velocity = note.velocity;
+                    rendered.startSample = note.startSample;
+                    rendered.endSample = noteEnd;
+                    renderNote (track, rendered, from, to, startSample, left, right);
+                }
+            }
+        }
+
+        processInserts (track, left, right, numFrames);
+
+        if (trackProcessor)
+        {
+            for (int i = 0; i < numFrames; ++i)
+            {
+                plugLeft[static_cast<size_t> (i)] = static_cast<float> (left[i]);
+                plugRight[static_cast<size_t> (i)] = static_cast<float> (right[i]);
+            }
+            trackProcessor (static_cast<int> (ti), plugLeft.data(), plugRight.data(), numFrames);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                left[i] = plugLeft[static_cast<size_t> (i)];
+                right[i] = plugRight[static_cast<size_t> (i)];
+            }
+        }
+
+        const double tickStart = static_cast<double> (startSample) * ticksPerSample;
+        const double tickEnd = static_cast<double> (startSample + numFrames) * ticksPerSample;
+        const double volStartDb = track.volAuto ? automationAt (track.volPoints, tickStart) : track.volumeDb;
+        const double volEndDb = track.volAuto ? automationAt (track.volPoints, tickEnd) : track.volumeDb;
+        const double panStart = track.panAuto ? automationAt (track.panPoints, tickStart) : track.pan;
+        const double panEnd = track.panAuto ? automationAt (track.panPoints, tickEnd) : track.pan;
+        const double gStart = gainFromDb (volStartDb);
+        const double gEnd = gainFromDb (volEndDb);
+        const double l0 = panSide (panStart, false), r0 = panSide (panStart, true);
+        const double l1 = panSide (panEnd, false), r1 = panSide (panEnd, true);
+        const double inv = 1.0 / static_cast<double> (numFrames);
+
+        for (int i = 0; i < numFrames; ++i)
+        {
+            const double t = static_cast<double> (i) * inv;
+            const double g = gStart + (gEnd - gStart) * t;
+            left[i] *= (l0 + (l1 - l0) * t) * g;
+            right[i] *= (r0 + (r1 - r0) * t) * g;
+        }
+
+        applyDelay (track, left, numFrames, false);
+        applyDelay (track, right, numFrames, true);
+
+        float peak = 0.0f;
+        for (int i = 0; i < numFrames; ++i)
+        {
+            outLeft[i] += static_cast<float> (left[i]);
+            outRight[i] += static_cast<float> (right[i]);
+            const float a = static_cast<float> (std::fabs (left[i]));
+            const float b = static_cast<float> (std::fabs (right[i]));
+            if (a > peak) peak = a;
+            if (b > peak) peak = b;
+        }
+        if (peak > trackPeaks[ti])
+            trackPeaks[ti] = peak;
+    }
+
+    const float gain = static_cast<float> (masterVolume);
+    float pkL = 0.0f, pkR = 0.0f;
+    for (int i = 0; i < numFrames; ++i)
+    {
+        const float l = outLeft[i] * gain;
+        const float r = outRight[i] * gain;
+        outLeft[i] = l;
+        outRight[i] = r;
+        pkL = std::max (pkL, std::fabs (l));
+        pkR = std::max (pkR, std::fabs (r));
+    }
+    if (pkL > masterPeakL) masterPeakL = pkL;
+    if (pkR > masterPeakR) masterPeakR = pkR;
+
+    meter.process (outLeft, outRight, numFrames);
+}
+
+//==============================================================================
+void RealtimeMixer::noteOn (const std::string& trackId, int pitch, double velocity, std::int64_t pos)
+{
+    LiveNote note;
+    note.pitch = pitch;
+    note.velocity = velocity;
+    note.startSample = pos;
+    note.endSample = -1;
+    liveNotes[trackId].push_back (note);
+}
+
+void RealtimeMixer::noteOff (const std::string& trackId, int pitch, std::int64_t pos)
+{
+    const auto it = liveNotes.find (trackId);
+    if (it == liveNotes.end())
+        return;
+    auto& notes = it->second;
+    for (auto n = notes.rbegin(); n != notes.rend(); ++n)
+    {
+        if (n->pitch == pitch && n->endSample < 0)
+        {
+            n->endSample = std::max (n->startSample + 1, pos);
+            return;
+        }
+    }
+}
+
+void RealtimeMixer::clearLiveNotes()
+{
+    liveNotes.clear();
+}
+
+void RealtimeMixer::applyLive (const std::string& trackId, const LivePatch& patch)
+{
+    for (auto& track : tracks)
+    {
+        if (track.id != trackId)
+            continue;
+        if (patch.hasVolume) track.volumeDb = patch.volumeDb;
+        if (patch.hasPan) track.pan = patch.pan;
+        if (patch.hasMute) track.mute = patch.mute;
+        if (patch.hasSolo)
+        {
+            track.solo = patch.solo;
+            anySolo = false;
+            for (const auto& other : tracks)
+                anySolo = anySolo || other.solo;
+        }
+        return;
+    }
+}
+
+std::vector<float> RealtimeMixer::takeTrackPeaks()
+{
+    std::vector<float> peaks = trackPeaks;
+    std::fill (trackPeaks.begin(), trackPeaks.end(), 0.0f);
+    return peaks;
+}
+
+float RealtimeMixer::takeMasterPeakL()
+{
+    const float value = masterPeakL;
+    masterPeakL = 0.0f;
+    return value;
+}
+
+float RealtimeMixer::takeMasterPeakR()
+{
+    const float value = masterPeakR;
+    masterPeakR = 0.0f;
+    return value;
+}
+} // namespace tune

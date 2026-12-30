@@ -1,0 +1,162 @@
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "TestHarness.h"
+
+#include "tune/audio/RealtimeMixer.h"
+
+using namespace tune;
+
+namespace
+{
+AudioBuffer makeConst (int channels, int samples, float value)
+{
+    AudioBuffer buffer (channels, samples);
+    for (int c = 0; c < channels; ++c)
+        for (int i = 0; i < samples; ++i)
+            buffer.channel (c)[i] = value;
+    return buffer;
+}
+
+Project makePlaybackProject (double bpm = 120.0)
+{
+    Project project;
+    project.sampleRate = 48000.0;
+    project.tempo.bpm = bpm;
+    return project;
+}
+
+constexpr double kCenter = 0.7071067811865476;
+} // namespace
+
+TEST (realtime_mixer_clip_start_and_gain)
+{
+    Project project = makePlaybackProject();
+    Track track;
+    track.name = "Tone";
+    Clip clip;
+    clip.source = "dc";
+    clip.startTicks = 4 * static_cast<Tick> (kTicksPerQuarter); // 2 s
+    clip.lengthTicks = 2 * static_cast<Tick> (kTicksPerQuarter); // 1 s
+    track.clips.push_back (clip);
+    project.tracks.push_back (track);
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.5f)));
+    mixer.setProject (project);
+
+    const int block = 512;
+    const int total = 144000;
+    std::vector<float> left (static_cast<size_t> (total), 0.0f), right (static_cast<size_t> (total), 0.0f);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+    }
+
+    CHECK_NEAR (left[95999], 0.0, 1e-6);
+    CHECK_NEAR (left[96000], 0.5 * kCenter, 1e-4);
+    CHECK_NEAR (left[143999], 0.5 * kCenter, 1e-4);
+    CHECK_NEAR (right[96000], left[96000], 1e-5);
+}
+
+TEST (realtime_mixer_synth_notes_and_pan)
+{
+    Project project = makePlaybackProject();
+    Track track;
+    track.kind = TrackKind::Instrument;
+    track.pan = -1.0;
+    Note note;
+    note.pitch = 69;             // A4 = 440 Hz
+    note.lengthTicks = static_cast<Tick> (kTicksPerQuarter);
+    note.velocity = 1.0;
+    track.notes.push_back (note);
+    track.instrument.level = 0.5;
+    project.tracks.push_back (track);
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setProject (project);
+
+    const int block = 512;
+    const int total = 48000;
+    std::vector<float> left (static_cast<size_t> (total), 0.0f), right (static_cast<size_t> (total), 0.0f);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+    }
+
+    float peakLeft = 0.0f, peakRight = 0.0f;
+    for (int i = 2000; i < 20000; ++i)
+    {
+        peakLeft = std::max (peakLeft, std::fabs (left[static_cast<size_t> (i)]));
+        peakRight = std::max (peakRight, std::fabs (right[static_cast<size_t> (i)]));
+    }
+    CHECK (peakLeft > 0.05f);
+    CHECK (peakRight < peakLeft * 0.05f); // hard left pan
+}
+
+TEST (realtime_mixer_volume_pan_and_mute)
+{
+    Project project = makePlaybackProject();
+    Track audible;
+    audible.volumeDb = -6.0;
+    audible.pan = -1.0;
+    Clip clip;
+    clip.source = "dc";
+    clip.lengthTicks = 2 * static_cast<Tick> (kTicksPerQuarter);
+    audible.clips.push_back (clip);
+
+    Track muted = audible;
+    muted.mute = true;
+    project.tracks = { audible, muted };
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.5f)));
+    mixer.setProject (project);
+
+    std::vector<float> left (256, 0.0f), right (256, 0.0f);
+    mixer.processBlock (0, 256, left.data(), right.data());
+
+    CHECK_NEAR (left[100], 0.5 * dbToGain (-6.0), 1e-4);
+    CHECK_NEAR (right[100], 0.0, 1e-6);
+}
+
+TEST (realtime_mixer_automation_and_metering)
+{
+    Project project = makePlaybackProject();
+    Track track;
+    Clip clip;
+    clip.source = "dc";
+    clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    track.clips.push_back (clip);
+    track.volumeAutomation.mode = "read";
+    track.volumeAutomation.points = { { 0, -60.0 }, { 4 * static_cast<Tick> (kTicksPerQuarter), 0.0 } };
+    project.tracks = { track };
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.5f)));
+    mixer.setProject (project);
+
+    const int total = 96000;
+    std::vector<float> left (static_cast<size_t> (total), 0.0f), right (static_cast<size_t> (total), 0.0f);
+    const int block = 512;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        mixer.processBlock (pos, n, left[static_cast<size_t> (pos)], right[static_cast<size_t> (pos)]);
+    }
+
+    // the automation rises from silence to unity, so the end is clearly louder than the start
+    const float early = std::fabs (left[2000]);
+    const float late = std::fabs (left[90000]);
+    CHECK (late > early * 4.0f);
+    CHECK (mixer.loudness().integrated() < 0.0);
+    CHECK (mixer.takeMasterPeakL() > 0.1f);
+    CHECK (mixer.takeTrackPeaks().size() == 1);
+}

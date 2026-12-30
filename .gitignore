@@ -1,0 +1,10 @@
+build/
+out/
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+tune_demo.wav

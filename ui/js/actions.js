@@ -1,0 +1,615 @@
+// Editing commands. Every change goes through store.do() so that it lands in the
+// undo tree with a readable label.
+
+import {
+  createTrack, createClip, projectEndTicks, ticksToSamples, newId, barTicks, TICKS_PER_QUARTER,
+} from './store.js';
+import { mediaRegistry, registerEntry } from './media.js';
+import {
+  declickChannels, normalizeChannels, stretchChannels, trimSilenceChannels, findAudibleRange, PROCESSES,
+} from './audio/processing.js';
+
+export function addTrack(store, name = null) {
+  const index = store.project.tracks.length;
+  const track = createTrack(index, name);
+  store.do('Add track', (draft) => { draft.tracks.push(track); });
+  store.selectTrack(track.id);
+  return track;
+}
+
+export function deleteTrack(store, trackId) {
+  store.do('Delete track', (draft) => {
+    draft.tracks = draft.tracks.filter((t) => t.id !== trackId);
+  });
+  store.pruneSelection();
+}
+
+export function ensureMediaEntry(store, entry) {
+  if (!entry) return;
+  if (store.project.media.some((m) => m.id === entry.id)) return;
+  store.do('Add media', (draft) => {
+    draft.media.push({
+      id: entry.id, name: entry.name, kind: entry.kind,
+      builtinId: entry.kind === 'builtin' ? entry.id : undefined,
+      category: entry.category,
+    });
+  });
+}
+
+export function addClipFromMedia(store, { mediaId, trackId, startTicks, lengthTicks }) {
+  const entry = mediaRegistry.get(mediaId);
+  if (!entry) return null;
+  const project = store.project;
+  const bpm = project.tempo.bpm;
+  const naturalTicks = Math.round((entry.seconds * bpm * TICKS_PER_QUARTER) / 60);
+  const clip = createClip({
+    name: entry.name,
+    source: mediaId,
+    startTicks: store.snapTick(startTicks),
+    lengthTicks: lengthTicks ?? naturalTicks,
+  });
+  let targetTrackId = trackId;
+  store.do('Add clip', (draft) => {
+    if (!targetTrackId || !draft.tracks.some((t) => t.id === targetTrackId)) {
+      const newTrack = createTrack(draft.tracks.length, entry.name);
+      draft.tracks.push(newTrack);
+      targetTrackId = newTrack.id;
+    }
+    const track = draft.tracks.find((t) => t.id === targetTrackId);
+    track.clips.push(clip);
+    if (!draft.media.some((m) => m.id === mediaId)) {
+      draft.media.push({
+        id: entry.id, name: entry.name, kind: entry.kind,
+        builtinId: entry.kind === 'builtin' ? entry.id : undefined,
+        category: entry.category,
+      });
+    }
+  });
+  store.selectClips([clip.id]);
+  if (targetTrackId) store.selectTrack(targetTrackId);
+  return clip;
+}
+
+export function splitAtPlayhead(store) {
+  const tick = store.snapTick(store.positionTicks());
+  const ids = store.selection.clipIds;
+  const affects = (clip, trackId) => tick > clip.startTicks
+    && tick < clip.startTicks + clip.lengthTicks
+    && (ids.length === 0 ? trackId === store.selection.trackId : ids.includes(clip.id));
+
+  const any = store.project.tracks.some((track) => track.clips.some((clip) => affects(clip, track.id)));
+  if (!any) return false;
+
+  store.do('Split clip', (draft) => {
+    for (const track of draft.tracks) {
+      const next = [];
+      for (const clip of track.clips) {
+        if (affects(clip, track.id)) {
+          const leftLength = tick - clip.startTicks;
+          const right = {
+            ...structuredClone(clip),
+            id: newId('clip'),
+            startTicks: tick,
+            lengthTicks: clip.lengthTicks - leftLength,
+            offsetTicks: clip.offsetTicks + leftLength,
+            fadeInTicks: 0,
+          };
+          clip.lengthTicks = leftLength;
+          clip.fadeOutTicks = Math.min(clip.fadeOutTicks, leftLength);
+          next.push(clip, right);
+        } else {
+          next.push(clip);
+        }
+      }
+      track.clips = next;
+    }
+  });
+  return true;
+}
+
+export function deleteSelectedClips(store) {
+  const ids = new Set(store.selection.clipIds);
+  if (!ids.size) return;
+  store.do('Delete clip', (draft) => {
+    for (const track of draft.tracks) track.clips = track.clips.filter((c) => !ids.has(c.id));
+  });
+  store.clearSelection();
+}
+
+let clipboard = [];
+
+export function copySelectedClips(store) {
+  clipboard = [];
+  for (const track of store.project.tracks) {
+    for (const clip of track.clips) {
+      if (store.selection.clipIds.includes(clip.id)) clipboard.push({ clip: structuredClone(clip), trackId: track.id });
+    }
+  }
+  return clipboard.length;
+}
+
+export function pasteClips(store, atTicks = null) {
+  if (!clipboard.length) return 0;
+  const targetTick = atTicks ?? store.snapTick(store.positionTicks());
+  const base = Math.min(...clipboard.map((c) => c.clip.startTicks));
+  const newIds = [];
+  store.do('Paste clip', (draft) => {
+    for (const item of clipboard) {
+      let track = draft.tracks.find((t) => t.id === item.trackId) || draft.tracks[draft.tracks.length - 1];
+      if (!track) {
+        track = createTrack(draft.tracks.length, 'Track');
+        draft.tracks.push(track);
+      }
+      const copy = { ...structuredClone(item.clip), id: newId('clip'), startTicks: Math.max(0, targetTick + (item.clip.startTicks - base)) };
+      track.clips.push(copy);
+      newIds.push(copy.id);
+    }
+  });
+  store.selectClips(newIds);
+  return newIds.length;
+}
+
+export function duplicateSelectedClips(store) {
+  const ids = store.selection.clipIds;
+  if (!ids.length) return;
+  const newIds = [];
+  store.do('Duplicate clip', (draft) => {
+    for (const track of draft.tracks) {
+      const copies = [];
+      for (const clip of track.clips) {
+        if (!ids.includes(clip.id)) continue;
+        const copy = { ...structuredClone(clip), id: newId('clip'), startTicks: clip.startTicks + clip.lengthTicks };
+        copies.push(copy);
+        newIds.push(copy.id);
+      }
+      track.clips.push(...copies);
+    }
+  });
+  store.selectClips(newIds);
+}
+
+export function updateTrack(store, trackId, patch, label = 'Edit track') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) Object.assign(track, patch);
+  });
+}
+
+export function updateClip(store, clipId, patch, label = 'Edit clip') {
+  store.do(label, (draft) => {
+    for (const track of draft.tracks) {
+      const clip = track.clips.find((c) => c.id === clipId);
+      if (clip) { Object.assign(clip, patch); return; }
+    }
+  });
+}
+
+export function updateProject(store, patch, label = 'Edit project') {
+  store.do(label, (draft) => { Object.assign(draft, patch); });
+}
+
+/**
+ * Commits a fader/knob change. When the transport is rolling and the lane is in
+ * Touch / Latch / Write mode, the points collected during the drag are written
+ * into the automation lane in the same undo step.
+ */
+export function commitParameter(store, trackId, param, value, points = []) {
+  const isVolume = param === 'volume';
+  store.do(isVolume ? 'Track volume' : 'Track pan', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    if (isVolume) track.volumeDb = value;
+    else if (param === 'pan') track.pan = value;
+    const lane = track.automation?.[param];
+    if (lane && points.length && lane.mode !== 'off' && lane.mode !== 'read') {
+      lane.points.push(...points);
+      lane.points.sort((a, b) => a.tick - b.tick);
+    }
+  });
+}
+
+export function tickFromSample(store, sample) {
+  const { bpm, sampleRate } = { bpm: store.project.tempo.bpm, sampleRate: store.project.sampleRate };
+  return Math.max(0, Math.round((sample * bpm * TICKS_PER_QUARTER) / (sampleRate * 60)));
+}
+
+export function updateTempo(store, bpm) {
+  const value = Math.max(20, Math.min(300, Number(bpm) || 120));
+  store.do('Set tempo', (draft) => { draft.tempo.bpm = value; });
+}
+
+export function updateTimeSignature(store, numerator, denominator) {
+  store.do('Set time signature', (draft) => {
+    draft.tempo.timeNumerator = Math.max(1, Math.min(16, Number(numerator) || 4));
+    draft.tempo.timeDenominator = [1, 2, 4, 8, 16].includes(Number(denominator)) ? Number(denominator) : 4;
+  });
+}
+
+export function setLoop(store, patch) {
+  store.do('Edit loop', (draft) => { Object.assign(draft.loop, patch); });
+}
+
+export function setLoopRangeToBar(store) {
+  const bar = barTicks(store.project);
+  store.do('Loop to bar', (draft) => { draft.loop.startTicks = 0; draft.loop.endTicks = bar * 4; });
+}
+
+// ── inserts and sends ────────────────────────────────────────────────────
+export function addInsert(store, trackId, type) {
+  const presets = {
+    eq: { name: 'Tune EQ', params: { lowDb: 0, midDb: 0, highDb: 0 } },
+    comp: { name: 'Tune Comp', params: { thresholdDb: -18, ratio: 4, makeupDb: 0 } },
+  };
+  const preset = presets[type];
+  if (!preset) return;
+  store.do(`Add ${preset.name}`, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.inserts.push({ id: newId('ins'), name: preset.name, format: 'internal', type, bypassed: false, latencySamples: 0, params: preset.params });
+  });
+}
+
+export function addPluginInsert(store, trackId, plugin) {
+  store.do(`Add ${plugin.name}`, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.inserts.push({
+      id: newId('ins'),
+      name: plugin.name,
+      format: plugin.format || 'VST3',
+      type: 'plugin',
+      pluginId: plugin.pluginId,
+      descriptor: plugin.descriptor,
+      state: plugin.state || null,
+      bypassed: false,
+      latencySamples: plugin.latencySamples || 0,
+      params: {},
+    });
+  });
+}
+
+export function setInsertLatency(store, insertId, latencySamples) {
+  let changed = false;
+  for (const track of store.project.tracks) {
+    const insert = track.inserts.find((i) => i.id === insertId);
+    if (insert && insert.latencySamples !== latencySamples) changed = true;
+  }
+  if (!changed) return;
+  store.do('Plugin latency', (draft) => {
+    for (const track of draft.tracks) {
+      const insert = track.inserts.find((i) => i.id === insertId);
+      if (insert) insert.latencySamples = latencySamples;
+    }
+  });
+}
+
+export function setInsertState(store, insertId, state) {
+  store.do('Plugin state', (draft) => {
+    for (const track of draft.tracks) {
+      const insert = track.inserts.find((i) => i.id === insertId);
+      if (insert) insert.state = state;
+    }
+  });
+}
+
+export function removeInsert(store, trackId, insertId) {
+  store.do('Remove insert', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) track.inserts = track.inserts.filter((i) => i.id !== insertId);
+  });
+}
+
+export function toggleInsertBypass(store, trackId, insertId) {
+  store.do('Bypass insert', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const insert = track?.inserts.find((i) => i.id === insertId);
+    if (insert) insert.bypassed = !insert.bypassed;
+  });
+}
+
+export function setInsertParam(store, trackId, insertId, param, value, label = 'Edit insert') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const insert = track?.inserts.find((i) => i.id === insertId);
+    if (insert) insert.params[param] = value;
+  });
+}
+
+export function setSend(store, trackId, sendId, value, label = 'Edit send') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) track.sends[sendId] = Math.max(0, Math.min(1, value));
+  });
+}
+
+// ── automation ───────────────────────────────────────────────────────────
+export function setAutomationMode(store, trackId, param, mode) {
+  store.do('Automation mode', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track?.automation?.[param]) track.automation[param].mode = mode;
+  });
+}
+
+export function addAutomationPoint(store, trackId, param, tick, value) {
+  store.do('Add automation point', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track?.automation?.[param]) return;
+    const lane = track.automation[param];
+    lane.points.push({ tick: Math.max(0, Math.round(tick)), value });
+    lane.points.sort((a, b) => a.tick - b.tick);
+    if (lane.mode === 'off') lane.mode = 'read';
+  });
+}
+
+export function updateAutomationPoint(store, trackId, param, index, patch) {
+  store.do('Edit automation point', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const lane = track?.automation?.[param];
+    if (!lane || !lane.points[index]) return;
+    Object.assign(lane.points[index], patch);
+    lane.points[index].tick = Math.max(0, Math.round(lane.points[index].tick));
+    lane.points.sort((a, b) => a.tick - b.tick);
+  });
+}
+
+export function removeAutomationPoint(store, trackId, param, index) {
+  store.do('Remove automation point', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const lane = track?.automation?.[param];
+    if (lane && lane.points[index]) lane.points.splice(index, 1);
+  });
+}
+
+export function clearAutomation(store, trackId, param) {
+  store.do('Clear automation', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track?.automation?.[param]) track.automation[param].points = [];
+  });
+}
+
+export function projectDurationLabel(project) {
+  return projectEndTicks(project);
+}
+
+export { ticksToSamples };
+
+
+// ── instrument tracks and MIDI notes ─────────────────────────────────────
+export function addInstrumentTrack(store, name = 'Instrument Tune Synth') {
+  const index = store.project.tracks.length;
+  const track = createTrack(index, name);
+  track.kind = 'instrument';
+  track.instrument = { type: 'synth', wave: 'saw', attack: 0.01, sustain: 0.7, release: 0.25, detune: 0.005, level: 0.22 };
+  track.notes = [];
+  store.do('Add instrument track', (draft) => { draft.tracks.push(track); });
+  store.selectTrack(track.id);
+  return track;
+}
+
+export function addSamplerTrack(store, mediaId) {
+  const entry = mediaRegistry.get(mediaId);
+  if (!entry) return null;
+  const index = store.project.tracks.length;
+  const track = createTrack(index, `Sampler · ${entry.name}`);
+  track.kind = 'instrument';
+  track.instrument = { type: 'sampler', source: mediaId, rootPitch: 60, level: 0.9 };
+  track.notes = [];
+  store.do('Add sampler track', (draft) => {
+    draft.tracks.push(track);
+    if (!draft.media.some((m) => m.id === entry.id)) {
+      draft.media.push({ id: entry.id, name: entry.name, kind: entry.kind, builtinId: entry.kind === 'builtin' ? entry.id : undefined, category: entry.category });
+    }
+  });
+  store.selectTrack(track.id);
+  return track;
+}
+
+export function createNote(fields = {}) {
+  return {
+    id: newId('note'),
+    pitch: Math.max(0, Math.min(127, Math.round(fields.pitch ?? 60))),
+    tick: Math.max(0, Math.round(fields.tick ?? 0)),
+    lengthTicks: Math.max(30, Math.round(fields.lengthTicks ?? 240)),
+    velocity: Math.max(0.05, Math.min(1, fields.velocity ?? 0.8)),
+  };
+}
+
+export function addNote(store, trackId, note) {
+  store.do('Add note', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.notes = track.notes || [];
+    track.notes.push(note);
+  });
+}
+
+export function updateNote(store, trackId, noteId, patch, label = 'Edit note') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const note = track?.notes?.find((n) => n.id === noteId);
+    if (note) Object.assign(note, patch);
+  });
+}
+
+export function removeNote(store, trackId, noteId) {
+  store.do('Delete note', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track?.notes) track.notes = track.notes.filter((n) => n.id !== noteId);
+  });
+}
+
+export function quantizeNotes(store, trackId, gridTicks) {
+  const grid = Math.max(30, gridTicks || TICKS_PER_QUARTER / 4);
+  store.do('Quantize notes', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track?.notes) return;
+    for (const note of track.notes) {
+      note.tick = Math.max(0, Math.round(note.tick / grid) * grid);
+      note.lengthTicks = Math.max(grid, Math.round(note.lengthTicks / grid) * grid);
+    }
+  });
+}
+
+export function updateInstrument(store, trackId, patch, label = 'Edit instrument') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) track.instrument = { ...(track.instrument || {}), ...patch };
+  });
+}
+
+// ── take lanes and crossfades (comping) ──────────────────────────────────
+export function setClipLane(store, clipId, lane) {
+  store.do('Move to lane', (draft) => {
+    for (const track of draft.tracks) {
+      const clip = track.clips.find((c) => c.id === clipId);
+      if (clip) { clip.lane = Math.max(0, Math.min(3, lane)); return; }
+    }
+  });
+}
+
+export function toggleLanes(store, trackId) {
+  store.do('Show take lanes', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) track.showLanes = !track.showLanes;
+  });
+}
+
+export function crossfadeOverlaps(store, trackId) {
+  store.do('Crossfade overlaps', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    const clips = [...track.clips].sort((a, b) => a.startTicks - b.startTicks);
+    for (let i = 0; i + 1 < clips.length; i++) {
+      const a = clips[i];
+      const b = clips[i + 1];
+      const aEnd = a.startTicks + a.lengthTicks;
+      const overlap = aEnd - b.startTicks;
+      if (overlap <= 0 || overlap >= Math.min(a.lengthTicks, b.lengthTicks)) continue;
+      a.fadeOutTicks = Math.min(a.lengthTicks - 30, Math.round(overlap / 2));
+      b.fadeInTicks = Math.min(b.lengthTicks - 30, overlap - Math.round(overlap / 2));
+    }
+  });
+}
+
+export function flattenLanes(store, trackId) {
+  store.do('Flatten comp', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    const sorted = [...track.clips].sort((a, b) => (b.lane ?? 0) - (a.lane ?? 0) || a.startTicks - b.startTicks);
+    const kept = [];
+    for (const clip of sorted) {
+      const clipStart = clip.startTicks;
+      const clipEnd = clipStart + clip.lengthTicks;
+      let pieces = [{ start: clipStart, end: clipEnd }];
+      for (const other of kept) {
+        const otherStart = other.startTicks;
+        const otherEnd = otherStart + other.lengthTicks;
+        const next = [];
+        for (const piece of pieces) {
+          if (piece.end <= otherStart || piece.start >= otherEnd) { next.push(piece); continue; }
+          if (piece.start < otherStart) next.push({ start: piece.start, end: otherStart });
+          if (piece.end > otherEnd) next.push({ start: otherEnd, end: piece.end });
+        }
+        pieces = next;
+      }
+      for (const piece of pieces) {
+        kept.push({
+          ...structuredClone(clip),
+          id: newId('clip'),
+          startTicks: piece.start,
+          lengthTicks: piece.end - piece.start,
+          offsetTicks: clip.offsetTicks + (piece.start - clipStart),
+          lane: 0,
+        });
+      }
+    }
+    track.clips = kept.sort((a, b) => a.startTicks - b.startTicks);
+    track.showLanes = false;
+  });
+}
+
+// ── clip envelope and media processes ────────────────────────────────────
+export function setClipEnvelope(store, clipId, points) {
+  store.do('Clip envelope', (draft) => {
+    for (const track of draft.tracks) {
+      const clip = track.clips.find((c) => c.id === clipId);
+      if (clip) { clip.envelope = points && points.length ? points : null; return; }
+    }
+  });
+}
+
+export function setClipPitch(store, clipId, semitones) {
+  store.do('Clip pitch', (draft) => {
+    for (const track of draft.tracks) {
+      const clip = track.clips.find((c) => c.id === clipId);
+      if (clip) clip.pitchSemitones = Math.max(-24, Math.min(24, semitones));
+    }
+  });
+}
+
+export function processClipSource(store, clipId, processId) {
+  const found = store.findClip(clipId);
+  if (!found) return null;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return null;
+  const def = PROCESSES.find((p) => p.id === processId);
+  if (!def) return null;
+
+  let channels = entry.channels;
+  if (processId === 'normalize') channels = normalizeChannels(channels, -1);
+  else if (processId === 'declick') channels = declickChannels(channels);
+  else if (processId === 'trim') channels = trimSilenceChannels(channels);
+  else if (processId === 'stretch2') channels = stretchChannels(channels, 2);
+  else if (processId === 'stretchHalf') channels = stretchChannels(channels, 0.5);
+
+  const id = `proc:${processId}:${Date.now().toString(36)}`;
+  const newEntry = registerEntry(id, `${entry.name} · ${def.label}`, channels, entry.sampleRate, 'file', 'Processed');
+  const oldSource = found.clip.source;
+  let trimOffset = 0;
+  if (processId === 'trim') trimOffset = findAudibleRange(entry.channels).start / entry.sampleRate;
+
+  store.do(`Process · ${def.label}`, (draft) => {
+    draft.media.push({ id: newEntry.id, name: newEntry.name, kind: 'file', category: 'Processed' });
+    const bpm = draft.tempo.bpm;
+    const sr = draft.sampleRate;
+    for (const track of draft.tracks) {
+      for (const clip of track.clips) {
+        if (clip.source !== oldSource) continue;
+        clip.source = newEntry.id;
+        clip.startTicks = Math.max(0, clip.startTicks + Math.round(trimOffset * bpm * 960 / 60));
+        if (processId === 'stretch2' || processId === 'stretchHalf') {
+          clip.lengthTicks = Math.round(clip.lengthTicks * def.scale);
+          clip.offsetTicks = Math.round(clip.offsetTicks * def.scale);
+        }
+      }
+    }
+  });
+  return newEntry;
+}
+
+// ── studio session: cue mixes, journal, project fields ───────────────────
+export function addCueMix(store, name) {
+  const cue = { id: newId('cue'), name: name || 'Cue mix', levels: {} };
+  store.do('Add cue mix', (draft) => { draft.cues = draft.cues || []; draft.cues.push(cue); });
+  return cue;
+}
+
+export function setCueLevel(store, cueId, trackId, db) {
+  store.do('Cue level', (draft) => {
+    const cue = (draft.cues || []).find((c) => c.id === cueId);
+    if (cue) cue.levels[trackId] = Math.max(-60, Math.min(6, db));
+  });
+}
+
+export function removeCueMix(store, cueId) {
+  store.do('Remove cue mix', (draft) => { draft.cues = (draft.cues || []).filter((c) => c.id !== cueId); });
+}
+
+export function addJournalEntry(store, text) {
+  const entry = { id: newId('log'), at: Date.now(), text };
+  store.do('Session note', (draft) => { draft.journal = [entry, ...(draft.journal || [])].slice(0, 200); });
+}
+
+export function setProjectField(store, field, value, label) {
+  store.do(label || `Set ${field}`, (draft) => { draft[field] = value; });
+}

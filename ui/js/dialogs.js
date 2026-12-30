@@ -1,0 +1,342 @@
+// Studio dialogs: audio settings (device / buffer / latency / recording options)
+// and the session dialog (snapshots, cue mixes, journal, delivery bundle).
+
+import { el, toast, openDialog, promptDialog, fmtDb } from './controls.js';
+import * as actions from './actions.js';
+import { buildCueMix, buildStems } from './audio/export.js';
+import { buildDeliveryBundle } from './delivery.js';
+import { downloadBytes, createZip } from './audio/wav.js';
+
+const SNAPSHOT_KEY = 'tune.snapshots.v1';
+
+function readSnapshots(projectName) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '{}');
+    return all[projectName] || [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function writeSnapshots(projectName, list) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '{}');
+    all[projectName] = list;
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(all));
+  } catch (error) {
+    toast('Snapshots could not be stored');
+  }
+}
+
+function formRow(label, control) {
+  return el('div', { class: 'form-row' }, el('span', { class: 'mini-label' }, label), control);
+}
+
+// ── audio settings ────────────────────────────────────────────────────────
+export function openAudioSettingsDialog({ store, engine, hostBridge }) {
+  const body = el('div');
+  let info = null;
+
+  const refresh = () => {
+    body.replaceChildren();
+    const record = store.record;
+
+    if (hostBridge) {
+      body.append(el('div', { class: 'hint-text' }, 'Native audio device (CoreAudio on macOS, WASAPI / ASIO on Windows).'));
+      if (info == null) {
+        body.append(el('div', { class: 'empty-note' }, 'Reading audio devices…'));
+      } else {
+        const outSel = el('select', { class: 'input' });
+        for (const device of info.outputDevices || []) {
+          const option = el('option', { value: device.name }, `${device.name}${device.type ? ` · ${device.type}` : ''}`);
+          if (device.name === info.currentOutput) option.selected = true;
+          outSel.append(option);
+        }
+        const inSel = el('select', { class: 'input' });
+        inSel.append(el('option', { value: '' }, 'No input'));
+        for (const device of info.inputDevices || []) {
+          const option = el('option', { value: device.name }, `${device.name}${device.type ? ` · ${device.type}` : ''}`);
+          if (device.name === info.currentInput) option.selected = true;
+          inSel.append(option);
+        }
+        const rateSel = el('select', { class: 'input' });
+        for (const rate of info.availableSampleRates || [info.sampleRate]) {
+          const option = el('option', { value: rate }, `${rate} Hz`);
+          if (Number(rate) === Number(info.sampleRate)) option.selected = true;
+          rateSel.append(option);
+        }
+        const bufferSel = el('select', { class: 'input' });
+        for (const size of info.availableBufferSizes || [info.bufferSize]) {
+          const option = el('option', { value: size }, `${size} frames`);
+          if (Number(size) === Number(info.bufferSize)) option.selected = true;
+          bufferSel.append(option);
+        }
+        const latency = Number(info.latencyMs || 0);
+        body.append(
+          formRow('Output', outSel),
+          formRow('Input', inSel),
+          formRow('Sample rate', rateSel),
+          formRow('Buffer', bufferSel),
+          el('div', { class: 'readout', style: { margin: '8px 0' } },
+            `${info.sampleRate} Hz · ${info.bufferSize} frames · ${latency.toFixed(1)} ms reported latency`),
+          el('div', { class: 'insp-row' },
+            el('button', {
+              class: 'btn active',
+              onclick: () => {
+                hostBridge.setAudioDevice({
+                  outputDevice: outSel.value,
+                  inputDevice: inSel.value || undefined,
+                  sampleRate: Number(rateSel.value),
+                  bufferSize: Number(bufferSel.value),
+                });
+                toast('Applying audio device…');
+              },
+            }, 'Apply'),
+            el('button', { class: 'btn', onclick: () => hostBridge.audioInfo() }, 'Refresh'),
+          ),
+        );
+      }
+    } else {
+      const ctx = engine.ctx;
+      body.append(el('div', { class: 'hint-text' },
+        'In the browser preview the browser chooses the audio device. The desktop app adds device selection, buffer size and driver choice.'));
+      const rows = [
+        ['Sample rate', ctx ? `${ctx.sampleRate} Hz` : 'engine idle — starts on first play'],
+        ['Base latency', ctx && ctx.baseLatency ? `${(ctx.baseLatency * 1000).toFixed(1)} ms` : '—'],
+        ['Output latency', ctx && ctx.outputLatency ? `${(ctx.outputLatency * 1000).toFixed(1)} ms` : '—'],
+        ['Engine', 'AudioWorklet · JS mixer'],
+      ];
+      for (const [key, value] of rows) {
+        body.append(el('div', { class: 'form-row' }, el('span', { class: 'mini-label' }, key), el('span', { class: 'readout' }, value)));
+      }
+      if (navigator.mediaDevices?.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then((devices) => {
+          const inputs = devices.filter((d) => d.kind === 'audioinput');
+          if (!body.isConnected) return;
+          body.append(el('div', { class: 'hint-text', style: { marginTop: '6px' } },
+            `Audio inputs visible: ${inputs.length}${inputs[0]?.label ? ` (${inputs[0].label})` : ''}`));
+        }).catch(() => {});
+      }
+    }
+
+    const channelSel = el('select', { class: 'input', style: { width: 'auto' }, onchange: (e) => { record.inputChannels = Number(e.target.value); } });
+    for (const [value, label] of [[1, 'Mono'], [2, 'Stereo']]) {
+      const option = el('option', { value }, label);
+      if ((record.inputChannels || 1) === value) option.selected = true;
+      channelSel.append(option);
+    }
+    const toggle = (label, key) => el('button', {
+      class: `btn sm${record[key] ? ' active' : ''}`,
+      onclick: (e) => { record[key] = !record[key]; e.currentTarget.classList.toggle('active', record[key]); },
+    }, label);
+
+    body.append(
+      el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Recording'),
+      formRow('Input channels', channelSel),
+      el('div', { class: 'insp-row', style: { marginTop: '6px', flexWrap: 'wrap' } },
+        toggle('Count-in', 'countIn'), toggle('Monitor input', 'monitor'), toggle('Punch (loop range)', 'punch')),
+    );
+  };
+
+  const unsubscribe = store.on('audioInfo', (message) => {
+    if (!dlg.root.isConnected) { unsubscribe(); return; }
+    info = message;
+    refresh();
+  });
+
+  if (hostBridge) hostBridge.audioInfo();
+
+  const dlg = openDialog({
+    title: 'Audio settings',
+    body,
+    footer: [
+      el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Done'),
+    ],
+    width: 'min(520px, 100%)',
+  });
+  refresh();
+  return dlg;
+}
+
+// ── session dialog ────────────────────────────────────────────────────────
+export function openSessionDialog({ store, hostBridge }) {
+  const body = el('div');
+
+  const refresh = () => {
+    body.replaceChildren();
+    const project = store.project;
+    const snapshots = readSnapshots(project.name);
+
+    // snapshots
+    body.append(el('div', { class: 'insp-title' }, 'Snapshots'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'Save the whole session at any point (a re-take, a mix version, a before/after) and come back to it later.'));
+    body.append(el('div', { class: 'insp-row', style: { marginBottom: '6px' } },
+      el('button', {
+        class: 'btn sm active',
+        onclick: () => promptDialog('Save snapshot', 'Snapshot name', `Snapshot ${snapshots.length + 1}`, (name) => {
+          const list = readSnapshots(store.project.name);
+          list.unshift({ id: `snap-${Date.now().toString(36)}`, name: name.trim() || 'Snapshot', at: Date.now(), project: structuredClone(store.project) });
+          writeSnapshots(store.project.name, list);
+          refresh();
+        }),
+      }, 'Save snapshot'),
+    ));
+    if (snapshots.length) {
+      const list = el('div', { class: 'undo-tree' });
+      for (const snap of snapshots) {
+        const row = el('div', { class: 'undo-node', style: { paddingLeft: '8px' } },
+          el('span', {}, snap.name),
+          el('span', { class: 'branch-tag', style: { flex: '1', textAlign: 'right' } }, new Date(snap.at).toLocaleString()),
+          el('button', {
+            class: 'btn sm', style: { height: '20px' },
+            onclick: () => {
+              store.replaceProject(structuredClone(snap.project), `Snapshot · ${snap.name}`);
+              toast(`Restored: ${snap.name}`);
+              refresh();
+            },
+          }, 'Restore'),
+          el('button', {
+            class: 'btn sm warn', style: { height: '20px' },
+            onclick: () => {
+              writeSnapshots(store.project.name, readSnapshots(store.project.name).filter((s) => s.id !== snap.id));
+              refresh();
+            },
+          }, '✕'),
+        );
+        list.append(row);
+      }
+      body.append(list);
+    } else {
+      body.append(el('div', { class: 'empty-note' }, 'No snapshots yet.'));
+    }
+
+    // cue mixes
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Cue mixes'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'A cue mix feeds one pair of headphones: only the tracks that have a level are included.'));
+    body.append(el('div', { class: 'insp-row', style: { marginBottom: '6px' } },
+      el('button', {
+        class: 'btn sm',
+        onclick: () => promptDialog('New cue mix', 'Cue mix name', 'Musician cue', (name) => {
+          actions.addCueMix(store, name.trim() || 'Cue mix');
+          refresh();
+        }),
+      }, '＋ Add cue mix'),
+    ));
+    for (const cue of project.cues || []) {
+      const cueBlock = el('div', { style: { border: '1px solid var(--line)', borderRadius: '6px', padding: '8px', marginBottom: '8px' } });
+      cueBlock.append(el('div', { class: 'insp-row between', style: { marginBottom: '6px' } },
+        el('span', { style: { fontWeight: 600 } }, cue.name),
+        el('div', { class: 'insp-row' },
+          el('button', {
+            class: 'btn sm active',
+            onclick: async () => {
+              toast('Rendering cue mix…');
+              await new Promise((r) => setTimeout(r, 20));
+              const result = await buildCueMix(store.project, cue, {});
+              downloadBytes(result.bytes, result.name, 'audio/wav');
+              toast(`${result.name} exported`);
+            },
+          }, 'Render WAV'),
+          el('button', { class: 'btn sm warn', onclick: () => { actions.removeCueMix(store, cue.id); refresh(); } }, '✕'),
+        ),
+      ));
+      for (const track of project.tracks) {
+        const level = cue.levels?.[track.id];
+        const slider = el('input', {
+          type: 'range', min: '-60', max: '6', step: '0.5', value: String(level ?? -6), style: { flex: '1' },
+          oninput: (e) => { e.target.title = `${fmtDb(Number(e.target.value))} dB`; },
+          onchange: (e) => actions.setCueLevel(store, cue.id, track.id, Number(e.target.value)),
+        });
+        cueBlock.append(el('div', { class: 'insp-row', style: { gap: '6px' } },
+          el('span', { style: { width: '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '11px', color: track.mute ? 'var(--text-faint)' : undefined } }, track.name),
+          slider,
+          el('span', { class: 'readout dim', style: { width: '56px', textAlign: 'right' } }, level === undefined ? 'off' : `${fmtDb(level)} dB`),
+          el('button', {
+            class: 'btn sm ghost', title: 'Include / exclude in this cue',
+            onclick: () => {
+              if (cue.levels?.[track.id] === undefined) actions.setCueLevel(store, cue.id, track.id, track.volumeDb);
+              else {
+                store.do('Cue level', (draft) => {
+                  const c = (draft.cues || []).find((x) => x.id === cue.id);
+                  if (c) delete c.levels[track.id];
+                });
+              }
+              refresh();
+            },
+          }, level === undefined ? '＋' : '−'),
+        ));
+      }
+      body.append(cueBlock);
+    }
+
+    // journal
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Session journal'));
+    const noteInput = el('textarea', {
+      class: 'input', rows: '2', placeholder: 'Session note — who played what, what changed, what to fix…',
+      style: { height: '52px', padding: '6px 8px', resize: 'vertical' },
+    });
+    body.append(el('div', { class: 'insp-row', style: { alignItems: 'stretch' } },
+      noteInput,
+      el('button', {
+        class: 'btn sm active',
+        onclick: () => {
+          const text = noteInput.value.trim();
+          if (!text) return;
+          actions.addJournalEntry(store, text);
+          refresh();
+        },
+      }, 'Add'),
+    ));
+    if ((project.journal || []).length) {
+      const log = el('div', { class: 'undo-tree', style: { marginTop: '6px' } });
+      for (const entry of project.journal) {
+        log.append(el('div', { class: 'undo-node', style: { cursor: 'default', alignItems: 'flex-start' } },
+          el('span', { class: 'branch-tag', style: { flex: 'none' } }, new Date(entry.at).toLocaleString()),
+          el('span', { style: { flex: '1' } }, entry.text)));
+      }
+      body.append(log);
+    } else {
+      body.append(el('div', { class: 'empty-note' }, 'No session notes yet.'));
+    }
+
+    // delivery
+    body.append(el('div', { class: 'insp-title', style: { marginTop: '14px' } }, 'Delivery'));
+    body.append(el('div', { class: 'hint-text', style: { marginBottom: '6px' } },
+      'One ZIP with the 24-bit master, stems, loudness report, a self-contained review page for the client and the project bundle.'));
+    body.append(el('div', { class: 'insp-row', style: { flexWrap: 'wrap' } },
+      el('button', {
+        class: 'btn sm active',
+        onclick: async () => {
+          toast('Building delivery bundle…');
+          await new Promise((r) => setTimeout(r, 20));
+          const bundle = await buildDeliveryBundle(store, {});
+          downloadBytes(bundle.bytes, bundle.filename, 'application/zip');
+          toast(`${bundle.filename} ready`);
+        },
+      }, 'Delivery bundle (ZIP)'),
+      el('button', {
+        class: 'btn sm',
+        onclick: async () => {
+          toast('Rendering stems…');
+          await new Promise((r) => setTimeout(r, 20));
+          const stems = await buildStems(store.project, {});
+          const zip = createZip(stems.map((s) => ({ name: `${s.name}.wav`, data: s.bytes })));
+          downloadBytes(zip, `${(store.project.name || 'project').replace(/[^\w-]+/g, '_')}_stems.zip`, 'application/zip');
+          toast(`${stems.length} stems exported`);
+        },
+      }, 'Stems only (ZIP)'),
+    ));
+  };
+
+  const dlg = openDialog({
+    title: 'Session',
+    body,
+    footer: [el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Close')],
+    width: 'min(560px, 100%)',
+  });
+  refresh();
+  store.on('project', () => { if (dlg.root.isConnected) refresh(); });
+  return dlg;
+}

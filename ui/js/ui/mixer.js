@@ -1,0 +1,182 @@
+// Mixer view: channel strips with fader, pan, inserts, reverb send, mute/solo,
+// peak meters, and a master section with LUFS + true-peak readouts.
+
+import { el, makeKnob, makeFader, Meter, clamp, fmtDb, fmtPan } from '../controls.js';
+import * as actions from '../actions.js';
+import { TICKS_PER_QUARTER } from '../store.js';
+
+export function createMixerUI({ store, engine }) {
+  const root = document.getElementById('mixer');
+  let strips = [];
+  let master = null;
+
+  function buildStrip(track, index) {
+    const points = [];
+
+    const dbLabel = el('div', { class: 'strip-db' }, `${fmtDb(track.volumeDb)} dB`);
+
+    const panKnob = makeKnob({
+      value: track.pan, min: -1, max: 1, bipolar: true, defaultValue: 0, small: true, format: fmtPan,
+      onInput: (v) => engine.liveTrack(track.id, { pan: v }),
+      onCommit: (v) => actions.commitParameter(store, track.id, 'pan', v),
+    });
+
+    const fader = makeFader({
+      value: track.volumeDb, min: -60, max: 6,
+      onInput: (v) => {
+        engine.liveTrack(track.id, { volumeDb: v });
+        dbLabel.textContent = `${fmtDb(v)} dB`;
+        const lane = track.automation?.volume;
+        if (store.transport.playing && lane && lane.mode !== 'read' && lane.mode !== 'off') {
+          points.push({ tick: store.positionTicks(), value: v });
+        }
+      },
+      onCommit: (v) => {
+        const recorded = points.splice(0, points.length);
+        const lane = track.automation?.volume;
+        const write = lane && (lane.mode === 'touch' || lane.mode === 'latch' || lane.mode === 'write');
+        actions.commitParameter(store, track.id, 'volume', v, write ? recorded : []);
+      },
+    });
+
+    const meter = new Meter(12, 148);
+
+    const inserts = track.inserts.map((insert) => el('div', {
+      class: `insert-slot${insert.bypassed ? ' bypassed' : ''}`,
+      title: `${insert.name}${insert.bypassed ? ' (bypassed)' : ''}`,
+      onclick: () => { store.selectTrack(track.id); actions.toggleInsertBypass(store, track.id, insert.id); },
+    }, el('span', { class: 'dot' }), insert.name));
+
+    const addInsert = el('div', {
+      class: 'insert-slot empty', title: 'Insert Tune EQ',
+      onclick: () => { store.selectTrack(track.id); actions.addInsert(store, track.id, 'eq'); },
+    }, '＋ EQ');
+    const addComp = el('div', {
+      class: 'insert-slot empty', title: 'Insert Tune Comp',
+      onclick: () => { store.selectTrack(track.id); actions.addInsert(store, track.id, 'comp'); },
+    }, '＋ Comp');
+
+    const sendInput = el('input', {
+      type: 'range', min: '0', max: '1', step: '0.01', value: String(track.sends?.reverb ?? 0),
+      title: `Reverb send ${Math.round((track.sends?.reverb ?? 0) * 100)}%`,
+      oninput: (e) => { engine.liveTrack(track.id, { send: Number(e.target.value) }); sendInput.title = `Reverb send ${Math.round(Number(e.target.value) * 100)}%`; },
+      onchange: (e) => actions.setSend(store, track.id, 'reverb', Number(e.target.value)),
+    });
+
+    const strip = el('div', {
+      class: `strip${store.selection.trackId === track.id ? ' selected' : ''}`,
+      dataset: { trackId: track.id },
+      style: { '--strip-color': track.color },
+    },
+    el('div', { class: 'strip-stripe' }),
+    el('div', { class: 'strip-head', onclick: () => store.selectTrack(track.id) },
+      el('div', { class: 'strip-name', title: track.name }, `${index + 1} · ${track.name}`),
+    ),
+    el('div', { class: 'strip-pan' }, panKnob.root, el('div', { class: 'mini-label' }, fmtPan(track.pan))),
+    el('div', { class: 'strip-inserts' }, ...inserts, addInsert, addComp),
+    el('div', { class: 'strip-send' }, el('span', { class: 'mini-label' }, 'RV'), sendInput),
+    el('div', { class: 'strip-body' }, fader.root, meter.canvas),
+    el('div', { class: 'strip-btns' },
+      el('button', {
+        class: `th-btn mute${track.mute ? ' on' : ''}`, title: 'Mute',
+        onclick: () => { engine.liveTrack(track.id, { mute: !track.mute }); actions.updateTrack(store, track.id, { mute: !track.mute }, 'Mute'); },
+      }, 'M'),
+      el('button', {
+        class: `th-btn solo${track.solo ? ' on' : ''}`, title: 'Solo',
+        onclick: () => { engine.liveTrack(track.id, { solo: !track.solo }); actions.updateTrack(store, track.id, { solo: !track.solo }, 'Solo'); },
+      }, 'S'),
+      el('button', {
+        class: `th-btn rec${track.armed ? ' on' : ''}`, title: 'Arm for recording',
+        onclick: () => actions.updateTrack(store, track.id, { armed: !track.armed }, 'Arm track'),
+      }, '●'),
+    ),
+    dbLabel);
+
+    return { trackId: track.id, meter, strip };
+  }
+
+  function buildMaster(project) {
+    const meter = new Meter(16, 120);
+    const lufsM = el('div', { class: 'val' }, '—');
+    const lufsS = el('div', { class: 'val' }, '—');
+    const lufsI = el('div', { class: 'val' }, '—');
+    const truePeak = el('div', { class: 'val' }, '—');
+    const cpu = el('div', { class: 'val' }, '0%');
+
+    const dbLabel = el('div', { class: 'strip-db' }, `${fmtDb(project.master.volumeDb)} dB`);
+    const fader = makeFader({
+      value: project.master.volumeDb, min: -40, max: 6,
+      onInput: (v) => { engine.liveMaster(v); dbLabel.textContent = `${fmtDb(v)} dB`; },
+      onCommit: (v) => actions.updateProject(store, { master: { ...store.project.master, volumeDb: v } }, 'Master volume'),
+    });
+    const returnKnob = makeKnob({
+      value: project.master.reverbReturnDb, min: -40, max: 6, defaultValue: -8, small: true,
+      format: (v) => `${fmtDb(v)} dB`,
+      onCommit: (v) => actions.updateProject(store, { master: { ...store.project.master, reverbReturnDb: v } }, 'Reverb return'),
+    });
+
+    const node = el('div', { class: 'mixer-master' },
+      el('div', { class: 'mm-head' }, 'Master'),
+      el('div', { class: 'mm-meters' }, meter.canvas),
+      el('div', { class: 'lufs-readout' },
+        el('div', {}, el('div', { class: 'cap' }, 'LUFS-M'), lufsM),
+        el('div', {}, el('div', { class: 'cap' }, 'LUFS-S'), lufsS),
+      ),
+      el('div', { class: 'lufs-readout' },
+        el('div', {}, el('div', { class: 'cap' }, 'LUFS-I'), lufsI),
+        el('div', {}, el('div', { class: 'cap' }, 'True Peak'), truePeak),
+      ),
+      el('div', { class: 'lufs-readout' },
+        el('div', {}, el('div', { class: 'cap' }, 'Engine load'), cpu),
+        el('div', {}, el('div', { class: 'cap' }, 'Reverb return'), returnKnob.root),
+      ),
+      el('div', { class: 'strip-body', style: { padding: '8px 12px 4px' } }, fader.root),
+      dbLabel,
+    );
+    return { node, meter, lufsM, lufsS, lufsI, truePeak, cpu };
+  }
+
+  function render() {
+    const scrollLeft = root.scrollLeft;
+    root.replaceChildren();
+    strips = [];
+    const project = store.project;
+    const mixer = el('div', { class: 'mixer' });
+    project.tracks.forEach((track, index) => {
+      const built = buildStrip(track, index);
+      strips.push(built);
+      mixer.append(built.strip);
+    });
+    master = buildMaster(project);
+    mixer.append(master.node);
+    root.append(mixer);
+    root.scrollLeft = scrollLeft;
+  }
+
+  function tick(now) {
+    const meters = engine.meters;
+    const peaks = meters.trackPeaks || [];
+    strips.forEach((s, i) => {
+      const peak = peaks[i] || 0;
+      s.meter.draw(peak, peak, now);
+    });
+    if (master) {
+      master.meter.draw(meters.masterPeakL || 0, meters.masterPeakR || 0, now);
+      const fmt = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+      master.lufsM.textContent = fmt(meters.lufsM);
+      master.lufsS.textContent = fmt(meters.lufsS);
+      master.lufsI.textContent = fmt(meters.lufsI);
+      const tp = meters.truePeak > 0 ? 20 * Math.log10(meters.truePeak) : -Infinity;
+      master.truePeak.textContent = Number.isFinite(tp) ? `${tp.toFixed(1)}` : '—';
+      master.truePeak.classList.toggle('over', tp > -0.1);
+      master.cpu.textContent = `${Math.round(meters.cpu || 0)}%`;
+    }
+  }
+
+  store.on('project', render);
+  store.on('selection', () => {
+    for (const s of strips) s.strip.classList.toggle('selected', s.trackId === store.selection.trackId);
+  });
+  render();
+  return { tick, refresh: render };
+}

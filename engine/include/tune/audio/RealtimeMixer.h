@@ -1,0 +1,180 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "tune/audio/Buffer.h"
+#include "tune/core/Time.h"
+#include "tune/model/Project.h"
+
+namespace tune
+{
+struct LivePatch
+{
+    bool hasVolume = false;   double volumeDb = 0.0;
+    bool hasPan = false;      double pan = 0.0;
+    bool hasMute = false;     bool mute = false;
+    bool hasSolo = false;     bool solo = false;
+};
+
+/** ITU-R BS.1770 loudness meter (K-weighting, 100 ms bins, gated integrated value). */
+class LoudnessMeter
+{
+public:
+    void prepare (double sampleRate);
+    void reset();
+    void process (const float* left, const float* right, int numFrames);
+    double momentary() const;
+    double shortTerm() const;
+    double integrated() const;
+
+private:
+    struct Biquad
+    {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0;
+        double process (double x) noexcept
+        {
+            const double y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+        void clear() noexcept { z1 = z2 = 0.0; }
+    };
+
+    void pushBin (double energy);
+    double energyFor (int binCount) const;
+
+    double sampleRate = 48000.0;
+    int binSamples = 4800;
+    int binFill = 0;
+    double binEnergy = 0.0;
+    Biquad shelfL, shelfR, hpL, hpR;
+    std::vector<double> bins;
+    std::vector<double> blocks;
+};
+
+/**
+    Realtime block mixer — the C++ side of ui/js/audio/mixer.js.
+
+    Everything is rendered inside the audio device callback: audio clips with
+    sample-accurate starts, gain, fades, envelopes and pitch, instrument notes
+    (synth or sampler), internal inserts (EQ / compressor), volume, equal-power
+    pan, mute / solo, volume and pan automation, plugin delay compensation,
+    plugin chains (through trackProcessor) and metering.
+*/
+class RealtimeMixer
+{
+public:
+    RealtimeMixer();
+
+    void prepare (double sampleRate);
+    void setSource (const std::string& id, std::shared_ptr<const AudioBuffer> buffer);
+    void setProject (const Project& project);
+    void setLiveParameters (double masterDb, double reverbDbUnused);
+
+    void processBlock (std::int64_t startSample, int numFrames, float* outLeft, float* outRight);
+
+    void noteOn (const std::string& trackId, int pitch, double velocity, std::int64_t position);
+    void noteOff (const std::string& trackId, int pitch, std::int64_t position);
+    void clearLiveNotes();
+    void applyLive (const std::string& trackId, const LivePatch& patch);
+
+    std::vector<float> takeTrackPeaks();
+    float takeMasterPeakL();
+    float takeMasterPeakR();
+    LoudnessMeter& loudness() noexcept { return meter; }
+    int trackCount() const noexcept { return static_cast<int> (tracks.size()); }
+
+    /** Plugin chains: called for each audible track between its sources and its fader. */
+    std::function<void (int trackIndex, float* left, float* right, int numFrames)> trackProcessor;
+
+private:
+    struct Clip
+    {
+        std::string source;
+        double gain = 1.0;
+        std::int64_t startSample = 0, lengthSamples = 0, offsetSamples = 0;
+        std::int64_t fadeInSamples = 0, fadeOutSamples = 0;
+        double rate = 1.0;
+        std::vector<std::pair<double, double>> envelope; // (0..1 along the clip, gain)
+    };
+
+    struct Note
+    {
+        int pitch = 60;
+        double velocity = 0.8;
+        std::int64_t startSample = 0, endSample = 0;
+    };
+
+    struct Insert
+    {
+        int type = 0;          // 0 = EQ, 1 = compressor
+        bool bypassed = false;
+        double p0 = 0.0, p1 = 0.0, p2 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
+        double z1[3][2], z2[3][2];             // three biquad stages, two channels
+        double env = 0.0;
+        Insert()
+        {
+            for (int stage = 0; stage < 3; ++stage)
+                for (int c = 0; c < 2; ++c)
+                    z1[stage][c] = z2[stage][c] = 0.0;
+        }
+    };
+
+    struct Track
+    {
+        std::string id;
+        bool isInstrument = false;
+        bool mute = false, solo = false;
+        double volumeDb = 0.0, pan = 0.0, send = 0.0;
+        std::vector<Clip> clips;
+        std::vector<Note> notes;
+        double attack = 0.01, sustain = 0.7, release = 0.25, detune = 0.005, level = 0.22;
+        int wave = 0;
+        int samplerRootPitch = 60;
+        std::string samplerSource;
+        std::shared_ptr<const AudioBuffer> sampler;
+        std::vector<Insert> inserts;
+        std::vector<std::pair<double, double>> volPoints; // (tick, value)
+        std::vector<std::pair<double, double>> panPoints;
+        bool volAuto = false, panAuto = false;
+        int latency = 0;
+        std::vector<double> delayL, delayR;
+        int delayPosL = 0, delayPosR = 0;
+    };
+
+    struct LiveNote
+    {
+        int pitch = 60;
+        double velocity = 0.8;
+        std::int64_t startSample = 0;
+        std::int64_t endSample = -1; // -1 while held
+    };
+
+    void renderClip (const Track& track, const Clip& clip, std::int64_t from, std::int64_t to,
+                     std::int64_t startSample, double* left, double* right) const;
+    void renderNote (const Track& track, const Note& note, std::int64_t from, std::int64_t to,
+                     std::int64_t startSample, double* left, double* right) const;
+    void processInserts (Track& track, double* left, double* right, int numFrames);
+    void applyDelay (Track& track, double* data, int numFrames, bool rightChannel);
+
+    double sampleRate = 48000.0;
+    double ticksPerSample = 960.0 / (48000.0 * 0.5);
+    std::map<std::string, std::shared_ptr<const AudioBuffer>> sources;
+    std::vector<Track> tracks;
+    bool anySolo = false;
+    double masterVolume = 1.0;
+    double masterGain = 1.0;
+    std::vector<float> trackPeaks;
+    float masterPeakL = 0.0f, masterPeakR = 0.0f;
+    std::vector<double> trackLeft, trackRight;
+    std::vector<float> plugLeft, plugRight;
+    std::map<std::string, std::vector<LiveNote>> liveNotes;
+    LoudnessMeter meter;
+};
+} // namespace tune

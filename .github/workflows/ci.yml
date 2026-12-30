@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Render demo project
+        shell: bash
+        run: |
+          BIN=$(find build -type f \( -name tune_render -o -name tune_render.exe \) | head -n 1)
+          echo "using $BIN"
+          "$BIN" --out tune_demo.wav
+
+      - name: Upload demo render
+        uses: actions/upload-artifact@v4
+        with:
+          name: tune-demo-${{ matrix.os }}
+          path: tune_demo.wav
+
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release -DTUNE_BUILD_DESKTOP=ON
+
+      - name: Build
+        run: cmake --build build-desktop --config Release --parallel
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=$(find build-desktop -maxdepth 6 -name "*.app" -type d | head -n 1)
+          echo "app: $APP"
+          ls -la "$(dirname "$APP")" || true
+          ditto -c -k --keepParent "$APP" TuneStudioPro-macOS.zip
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          EXE=$(find build-desktop -name "*.exe" -path "*artefacts*" | head -n 1)
+          echo "exe: $EXE"
+          DIR=$(dirname "$EXE")
+          ls -la "$DIR" || true
+          7z a TuneStudioPro-Windows.zip "$DIR"
+
+      - name: Upload desktop app
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuneStudioPro-${{ matrix.os }}
+          path: TuneStudioPro-*.zip

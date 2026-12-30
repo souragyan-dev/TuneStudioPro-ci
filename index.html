@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1.5, viewport-fit=cover">
+<title>Tune Studio Pro</title>
+<meta name="theme-color" content="#0d0e10">
+<link rel="stylesheet" href="ui/styles/base.css">
+<link rel="stylesheet" href="ui/styles/components.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header id="toolbar" class="toolbar"></header>
+  <main class="main">
+    <aside id="browser" class="panel browser"></aside>
+    <section class="center">
+      <div id="arrange" class="arrange"></div>
+      <div id="mixer" class="mixer-view" hidden></div>
+    </section>
+    <aside id="inspector" class="panel inspector"></aside>
+  </main>
+  <footer id="statusbar" class="statusbar"></footer>
+</div>
+<div id="overlay-root"></div>
+<script type="module" src="ui/js/main.js"></script>
+</body>
+</html>

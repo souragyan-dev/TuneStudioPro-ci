@@ -1,0 +1,619 @@
+// Tune Studio Pro — block mixer.
+// Shared by the AudioWorklet (realtime playback / recording) and the offline
+// exporter, so that what you hear is exactly what gets written to disk.
+// It mirrors engine/src/audio/RealtimeMixer.cpp: sample-accurate clip starts,
+// clip gain + fades + envelopes + pitch, track volume, equal-power pan,
+// mute/solo, automation, internal inserts (EQ / compressor), reverb sends,
+// instrument tracks (synth / sampler), live notes and plugin delay compensation.
+
+export const TICKS_PER_QUARTER = 960;
+
+export function dbToGain(db) {
+  return db <= -119 ? 0 : Math.pow(10, db / 20);
+}
+
+export function panGains(pan) {
+  const p = Math.min(1, Math.max(-1, pan));
+  const a = (p + 1) * 0.25 * Math.PI;
+  return [Math.cos(a), Math.sin(a)];
+}
+
+function ticksToSamples(ticks, bpm, sampleRate) {
+  return Math.round((ticks * sampleRate * 60) / (bpm * TICKS_PER_QUARTER));
+}
+
+// ── biquad (RBJ cookbook), transposed direct form II ─────────────────────
+class Biquad {
+  constructor() {
+    this.b0 = 1; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0;
+    this.z1 = 0; this.z2 = 0;
+  }
+
+  setLowShelf(freq, gainDb, sr) {
+    const A = Math.pow(10, gainDb / 40);
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = (sw / 2) * Math.sqrt((A + 1 / A) * (1 / 0.9 - 1) + 2);
+    const two = 2 * Math.sqrt(A) * alpha;
+    const a0 = (A + 1) + (A - 1) * cw + two;
+    this.b0 = (A * ((A + 1) - (A - 1) * cw + two)) / a0;
+    this.b1 = (2 * A * ((A - 1) - (A + 1) * cw)) / a0;
+    this.b2 = (A * ((A + 1) - (A - 1) * cw - two)) / a0;
+    this.a1 = (-2 * ((A - 1) + (A + 1) * cw)) / a0;
+    this.a2 = ((A + 1) + (A - 1) * cw - two) / a0;
+  }
+
+  setPeaking(freq, gainDb, q, sr) {
+    const A = Math.pow(10, gainDb / 40);
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = sw / (2 * q);
+    const a0 = 1 + alpha / A;
+    this.b0 = (1 + alpha * A) / a0;
+    this.b1 = (-2 * cw) / a0;
+    this.b2 = (1 - alpha * A) / a0;
+    this.a1 = (-2 * cw) / a0;
+    this.a2 = (1 - alpha / A) / a0;
+  }
+
+  setHighShelf(freq, gainDb, sr) {
+    const A = Math.pow(10, gainDb / 40);
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = (sw / 2) * Math.sqrt((A + 1 / A) * (1 / 0.9 - 1) + 2);
+    const two = 2 * Math.sqrt(A) * alpha;
+    const a0 = (A + 1) - (A - 1) * cw + two;
+    this.b0 = (A * ((A + 1) + (A - 1) * cw + two)) / a0;
+    this.b1 = (-2 * A * ((A - 1) + (A + 1) * cw)) / a0;
+    this.b2 = (A * ((A + 1) + (A - 1) * cw - two)) / a0;
+    this.a1 = (2 * ((A - 1) - (A + 1) * cw)) / a0;
+    this.a2 = ((A + 1) - (A - 1) * cw - two) / a0;
+  }
+
+  process(x) {
+    const y = this.b0 * x + this.z1;
+    this.z1 = this.b1 * x - this.a1 * y + this.z2;
+    this.z2 = this.b2 * x - this.a2 * y;
+    return y;
+  }
+}
+
+// ── reverb (Freeverb-style) ──────────────────────────────────────────────
+class Comb {
+  constructor(size, feedback, damp) {
+    this.buf = new Float32Array(Math.max(1, size));
+    this.idx = 0;
+    this.feedback = feedback;
+    this.damp = damp;
+    this.store = 0;
+  }
+  process(x) {
+    const out = this.buf[this.idx];
+    this.store = out * (1 - this.damp) + this.store * this.damp;
+    this.buf[this.idx] = x + this.store * this.feedback;
+    this.idx = (this.idx + 1) % this.buf.length;
+    return out;
+  }
+}
+
+class Allpass {
+  constructor(size) {
+    this.buf = new Float32Array(Math.max(1, size));
+    this.idx = 0;
+  }
+  process(x) {
+    const bufout = this.buf[this.idx];
+    const out = -x + bufout;
+    this.buf[this.idx] = x + bufout * 0.5;
+    this.idx = (this.idx + 1) % this.buf.length;
+    return out;
+  }
+}
+
+const COMB_DELAYS = [1116, 1188, 1277, 1356, 1422, 1491];
+const ALLPASS_DELAYS = [556, 441, 341];
+
+class Reverb {
+  constructor(sampleRate) {
+    this.sr = 0;
+    this.setSampleRate(sampleRate);
+  }
+  setSampleRate(sr) {
+    if (this.sr === sr) return;
+    this.sr = sr;
+    const k = sr / 44100;
+    const make = (extra) => ({
+      combs: COMB_DELAYS.map((d) => new Comb(Math.round((d + extra) * k), 0.84, 0.28)),
+      allpasses: ALLPASS_DELAYS.map((d) => new Allpass(Math.round((d + extra) * k))),
+    });
+    this.left = make(0);
+    this.right = make(23);
+  }
+  process(sendL, sendR, frames, outL, outR, returnGain) {
+    const wet = this.scratchWet && this.scratchWetL.length >= frames ? this.scratchWetL : (this.scratchWetL = new Float32Array(Math.max(256, frames)));
+    const wetR = this.scratchWet && this.scratchWetR.length >= frames ? this.scratchWetR : (this.scratchWetR = new Float32Array(Math.max(256, frames)));
+    this.scratchWet = true;
+    const run = (chain, src, out) => {
+      for (let i = 0; i < frames; i++) {
+        const x = src[i] * 0.015;
+        let acc = 0;
+        for (const comb of chain.combs) acc += comb.process(x);
+        for (const ap of chain.allpasses) acc = ap.process(acc);
+        out[i] = acc * returnGain;
+      }
+    };
+    run(this.left, sendL, wet);
+    run(this.right, sendR, wetR);
+    for (let i = 0; i < frames; i++) {
+      outL[i] += wet[i];
+      outR[i] += wetR[i];
+    }
+  }
+}
+
+// ── automation and clip envelopes ─────────────────────────────────────────
+export function automationValueAt(points, tick) {
+  if (!points || points.length === 0) return null;
+  const last = points[points.length - 1];
+  if (tick <= points[0].tick) return points[0].value;
+  if (tick >= last.tick) return last.value;
+  let prev = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    if (tick <= p.tick) {
+      const span = p.tick - prev.tick;
+      if (span <= 0) return p.value;
+      return prev.value + (p.value - prev.value) * ((tick - prev.tick) / span);
+    }
+    prev = p;
+  }
+  return last.value;
+}
+
+/** points: [{ t: 0..1 along the clip, gain }] */
+export function envelopeAt(points, u) {
+  if (!points || points.length === 0) return 1;
+  if (u <= points[0].t) return points[0].gain;
+  const last = points[points.length - 1];
+  if (u >= last.t) return last.gain;
+  let prev = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    if (u <= p.t) {
+      const span = p.t - prev.t;
+      if (span <= 0) return p.gain;
+      return prev.gain + (p.gain - prev.gain) * ((u - prev.t) / span);
+    }
+    prev = p;
+  }
+  return last.gain;
+}
+
+// ── inserts ───────────────────────────────────────────────────────────────
+function createInsertState(slot, sr) {
+  if (slot.type === 'eq') {
+    return {
+      type: 'eq',
+      low: [new Biquad(), new Biquad()],
+      mid: [new Biquad(), new Biquad()],
+      high: [new Biquad(), new Biquad()],
+    };
+  }
+  if (slot.type === 'comp') {
+    return {
+      type: 'comp',
+      env: 0,
+      attackCoeff: 1 - Math.exp(-1 / (0.01 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.12 * sr)),
+    };
+  }
+  return { type: 'passthrough' };
+}
+
+function configureEq(state, params, sr) {
+  const lowDb = params.lowDb ?? 0;
+  const midDb = params.midDb ?? 0;
+  const highDb = params.highDb ?? 0;
+  for (let c = 0; c < 2; c++) {
+    state.low[c].setLowShelf(180, lowDb, sr);
+    state.mid[c].setPeaking(1000, midDb, 0.9, sr);
+    state.high[c].setHighShelf(6500, highDb, sr);
+  }
+}
+
+// ── instruments (stateless, so seeking and exporting stay sample accurate) ─
+function waveValue(wave, phase) {
+  if (wave === 'sine') return Math.sin(phase);
+  if (wave === 'square') return Math.tanh(Math.sin(phase) * 4) * 0.72;
+  if (wave === 'tri') {
+    const t = (phase / (2 * Math.PI)) % 1;
+    return 1 - 4 * Math.abs(t - 0.5);
+  }
+  const t = (phase / (2 * Math.PI)) % 1;      // saw
+  return 2 * t - 1;
+}
+
+function renderNote(track, note, from, to, startSample, L, R, sr) {
+  const pitch = note.pitch;
+  const velocity = note.velocity ?? 0.8;
+  const endSample = Math.min(note.endSample ?? Infinity, note.startSample + sr * 30);
+
+  if (track.instrument.type === 'sampler') {
+    const source = track.sampler;
+    if (!source || !source[0]) return;
+    const root = track.instrument.rootPitch ?? 60;
+    const rate = Math.pow(2, (pitch - root) / 12);
+    const srcLen = source[0].length;
+    const sL = source[0];
+    const sR = source.length > 1 ? source[1] : source[0];
+    for (let p = from; p < to; p++) {
+      const pos = (p - note.startSample) * rate;
+      if (pos < 0) continue;
+      const i0 = Math.floor(pos);
+      if (i0 + 1 >= srcLen) break;
+      const frac = pos - i0;
+      const g = velocity * 0.9;
+      const di = p - startSample;
+      L[di] += (sL[i0] * (1 - frac) + sL[i0 + 1] * frac) * g;
+      R[di] += (sR[i0] * (1 - frac) + sR[i0 + 1] * frac) * g;
+    }
+    return;
+  }
+
+  const inst = track.instrument;
+  const wave = inst.wave || 'saw';
+  const attack = Math.max(0.001, inst.attack ?? 0.01);
+  const decay = 0.12;
+  const sustain = Math.min(1, Math.max(0, inst.sustain ?? 0.7));
+  const release = Math.max(0.005, inst.release ?? 0.25);
+  const detune = inst.detune ?? 0.005;
+  const frequency = 440 * Math.pow(2, (pitch - 69) / 12);
+  const level = (inst.level ?? 0.22) * velocity;
+
+  for (let p = from; p < to; p++) {
+    const local = (p - note.startSample) / sr;
+    const remaining = (endSample - p) / sr;
+    let env = 1;
+    if (local < attack) env = local / attack;
+    else if (local < attack + decay) env *= 1 - (1 - sustain) * ((local - attack) / decay);
+    else env *= sustain;
+    if (remaining < release) env *= Math.max(0, remaining / release);
+    if (env <= 0) continue;
+
+    const p1 = 2 * Math.PI * frequency * (1 - detune) * local;
+    const p2 = 2 * Math.PI * frequency * (1 + detune) * local;
+    const p3 = 2 * Math.PI * frequency * 0.5 * local;
+    const v = (waveValue(wave, p1) + 0.55 * waveValue(wave, p2) + 0.35 * waveValue('sine', p3)) * level * env;
+    const di = p - startSample;
+    L[di] += v;
+    R[di] += v;
+  }
+}
+
+// ── mixer ────────────────────────────────────────────────────────────────
+export class Mixer {
+  constructor(sampleRate = 48000) {
+    this.sr = sampleRate;
+    this.sources = new Map();
+    this.tracks = [];
+    this.masterVolume = 1;
+    this.reverbReturn = dbToGain(-8);
+    this.reverb = new Reverb(sampleRate);
+    this.anySolo = false;
+    this.trackPeaks = [];
+    this.masterPeakL = 0;
+    this.masterPeakR = 0;
+    this.scratch = null;
+    this.maxLatency = 0;
+    this.liveNotes = new Map();   // trackId -> [{ pitch, velocity, startSample, endSample }]
+  }
+
+  setSource(id, channels) {
+    this.sources.set(id, channels);
+  }
+
+  /** Instant parameter change coming from the UI while a control is being dragged. */
+  setLive(trackId, patch) {
+    const track = this.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    if ('volumeDb' in patch) track.volumeDb = patch.volumeDb;
+    if ('pan' in patch) track.pan = patch.pan;
+    if ('send' in patch) track.send = patch.send;
+    if ('mute' in patch) track.mute = !!patch.mute;
+    if ('solo' in patch) {
+      track.solo = !!patch.solo;
+      this.anySolo = this.tracks.some((t2) => t2.solo);
+    }
+  }
+
+  /** Live note from the on-screen keyboard or a MIDI controller. */
+  noteOn(trackId, pitch, velocity, position) {
+    if (!this.liveNotes.has(trackId)) this.liveNotes.set(trackId, []);
+    this.liveNotes.get(trackId).push({ pitch, velocity: velocity ?? 0.8, startSample: position, endSample: null });
+  }
+
+  noteOff(trackId, pitch, position) {
+    const notes = this.liveNotes.get(trackId);
+    if (!notes) return;
+    for (let i = notes.length - 1; i >= 0; i--) {
+      if (notes[i].pitch === pitch && notes[i].endSample === null) {
+        notes[i].endSample = Math.max(notes[i].startSample + 1, position);
+        return;
+      }
+    }
+  }
+
+  clearLiveNotes() {
+    this.liveNotes.clear();
+  }
+
+  setProject(project, sampleRate = this.sr) {
+    if (sampleRate !== this.sr) {
+      this.sr = sampleRate;
+      this.reverb.setSampleRate(sampleRate);
+    }
+    const sr = this.sr;
+    const bpm = project.tempo?.bpm ?? 120;
+    this.ticksPerSample = (bpm * TICKS_PER_QUARTER) / (sr * 60);
+    this.masterVolume = dbToGain(project.master?.volumeDb ?? 0);
+    this.reverbReturn = dbToGain(project.master?.reverbReturnDb ?? -8);
+    this.anySolo = project.tracks.some((t) => t.solo);
+
+    this.tracks = project.tracks.map((track) => ({
+      id: track.id,
+      kind: track.kind || 'audio',
+      mute: track.mute,
+      solo: track.solo,
+      volumeDb: track.volumeDb,
+      pan: track.pan,
+      send: track.sends?.reverb ?? 0,
+      automation: {
+        volume: track.automation?.volume ?? { mode: 'off', points: [] },
+        pan: track.automation?.pan ?? { mode: 'off', points: [] },
+      },
+      clips: track.clips.map((c) => ({
+        source: c.source,
+        gain: c.gain ?? 1,
+        startSample: ticksToSamples(c.startTicks, bpm, sr),
+        lengthSamples: ticksToSamples(c.lengthTicks, bpm, sr),
+        offsetSamples: ticksToSamples(c.offsetTicks, bpm, sr),
+        fadeInSamples: ticksToSamples(c.fadeInTicks ?? 0, bpm, sr),
+        fadeOutSamples: ticksToSamples(c.fadeOutTicks ?? 0, bpm, sr),
+        rate: Math.pow(2, (c.pitchSemitones ?? 0) / 12),
+        envelope: c.envelope ?? null,
+      })),
+      notes: track.kind === 'instrument'
+        ? (track.notes || []).map((n) => ({
+            pitch: n.pitch,
+            velocity: n.velocity ?? 0.8,
+            startSample: ticksToSamples(n.tick, bpm, sr),
+            endSample: ticksToSamples(n.tick + n.lengthTicks, bpm, sr),
+          }))
+        : [],
+      instrument: track.instrument || { type: 'synth', wave: 'saw' },
+      sampler: track.instrument?.source ? this.sources.get(track.instrument.source) : null,
+      inserts: (track.inserts || []).map((slot) => ({
+        slot,
+        bypassed: !!slot.bypassed,
+        latency: Math.max(0, slot.latencySamples || 0),
+        state: createInsertState(slot, sr),
+      })),
+      latency: (track.inserts || []).reduce((sum, slot) => sum + (slot.bypassed ? 0 : Math.max(0, slot.latencySamples || 0)), 0),
+    }));
+
+    this.maxLatency = this.tracks.reduce((max, t) => Math.max(max, t.latency), 0);
+    this.trackDelay = this.tracks.map((t) => this.maxLatency - t.latency);
+    this.delayBuffers = [];
+    this.trackPeaks = new Float32Array(this.tracks.length);
+  }
+
+  /** Circular delay line used by plugin delay compensation. */
+  applyDelay(trackIndex, data, frames, channel) {
+    const delay = this.trackDelay ? this.trackDelay[trackIndex] : 0;
+    if (!delay) return;
+    if (!this.delayBuffers) this.delayBuffers = [];
+    const key = trackIndex * 2 + channel;
+    let state = this.delayBuffers[key];
+    if (!state || state.buf.length !== delay * 2) {
+      state = this.delayBuffers[key] = { buf: new Float64Array(delay * 2), pos: 0 };
+    }
+    const size = state.buf.length;
+    for (let i = 0; i < frames; i++) {
+      const readPos = (state.pos - delay + size) % size;
+      const delayed = state.buf[readPos];
+      state.buf[state.pos] = data[i];
+      state.pos = (state.pos + 1) % size;
+      data[i] = delayed;
+    }
+  }
+
+  ensureScratch(frames) {
+    if (!this.scratch || this.scratch.n < frames) {
+      const n = Math.max(frames, 256);
+      this.scratch = {
+        n,
+        trackL: new Float64Array(n),
+        trackR: new Float64Array(n),
+        sendL: new Float64Array(n),
+        sendR: new Float64Array(n),
+      };
+    }
+    return this.scratch;
+  }
+
+  /** Renders [startSample, startSample + frames) into outL/outR (Float32Array). */
+  processBlock(startSample, frames, outL, outR) {
+    const sc = this.ensureScratch(frames);
+    const { trackL, trackR, sendL, sendR } = sc;
+    sendL.fill(0, 0, frames);
+    sendR.fill(0, 0, frames);
+    outL.fill(0, 0, frames);
+    outR.fill(0, 0, frames);
+
+    const ticksPerSample = this.ticksPerSample;
+    const sr = this.sr;
+
+    for (let ti = 0; ti < this.tracks.length; ti++) {
+      const track = this.tracks[ti];
+      const audible = !track.mute && (!this.anySolo || track.solo);
+      trackL.fill(0, 0, frames);
+      trackR.fill(0, 0, frames);
+      if (!audible) continue;
+
+      // 1. audio clips
+      for (const clip of track.clips) {
+        const from = Math.max(startSample, clip.startSample);
+        const to = Math.min(startSample + frames, clip.startSample + clip.lengthSamples);
+        if (to <= from) continue;
+        const src = this.sources.get(clip.source);
+        if (!src || !src[0]) continue;
+        const mono = src.length === 1;
+        const sL = src[0];
+        const sR = mono ? src[0] : src[1];
+        const srcLen = sL.length;
+        const clipEnd = clip.startSample + clip.lengthSamples;
+        const g = clip.gain;
+        const fadeIn = clip.fadeInSamples;
+        const fadeOut = clip.fadeOutSamples;
+        const len = Math.max(1, clip.lengthSamples);
+        const envPoints = clip.envelope;
+        const envStart = envPoints ? envelopeAt(envPoints, (from - clip.startSample) / len) : 1;
+        const envEnd = envPoints ? envelopeAt(envPoints, (to - clip.startSample) / len) : 1;
+        const rate = clip.rate || 1;
+
+        for (let p = from; p < to; p++) {
+          const rel = (p - clip.startSample) / len;
+          let env = g * (envPoints ? envStart + (envEnd - envStart) * ((p - from) / Math.max(1, to - from)) : 1);
+          if (fadeIn > 0 && (p - clip.startSample) < fadeIn) env *= (p - clip.startSample) / fadeIn;
+          if (fadeOut > 0) {
+            const remain = clipEnd - p;
+            if (remain < fadeOut) env *= Math.max(0, remain / fadeOut);
+          }
+          void rel;
+          const srcPos = clip.offsetSamples + (p - clip.startSample) * rate;
+          const i0 = Math.floor(srcPos);
+          if (i0 < 0 || i0 >= srcLen) continue;
+          const frac = srcPos - i0;
+          const i1 = Math.min(srcLen - 1, i0 + 1);
+          const di = p - startSample;
+          trackL[di] += (sL[i0] * (1 - frac) + sL[i1] * frac) * env;
+          trackR[di] += (sR[i0] * (1 - frac) + sR[i1] * frac) * env;
+        }
+      }
+
+      // 2. instrument notes (patterns + live input)
+      if (track.kind === 'instrument') {
+        const live = this.liveNotes.get(track.id) || [];
+        const all = live.length ? track.notes.concat(live) : track.notes;
+        for (const note of all) {
+          const noteEnd = note.endSample ?? (note.startSample + sr * 30);
+          if (noteEnd <= startSample || note.startSample >= startSample + frames) continue;
+          const from = Math.max(startSample, note.startSample);
+          const to = Math.min(startSample + frames, noteEnd);
+          if (to > from) renderNote(track, note, from, to, startSample, trackL, trackR, sr);
+        }
+      }
+
+      // 3. inserts
+      for (const insert of track.inserts) {
+        if (insert.bypassed) continue;
+        const state = insert.state;
+        if (state.type === 'eq') {
+          configureEq(state, insert.slot.params || {}, sr);
+          for (let i = 0; i < frames; i++) {
+            const l = state.high[0].process(state.mid[0].process(state.low[0].process(trackL[i])));
+            const r = state.high[1].process(state.mid[1].process(state.low[1].process(trackR[i])));
+            trackL[i] = l;
+            trackR[i] = r;
+          }
+        } else if (state.type === 'comp') {
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -18;
+          const ratio = Math.max(1, params.ratio ?? 4);
+          const makeup = dbToGain(params.makeupDb ?? 0);
+          const slope = 1 / ratio - 1;
+          for (let i = 0; i < frames; i++) {
+            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const over = db - threshold;
+            const targetDb = over > 0 ? over * slope : 0;
+            const coeff = targetDb < state.env ? state.attackCoeff : state.releaseCoeff;
+            state.env += (targetDb - state.env) * coeff;
+            const gain = dbToGain(state.env) * makeup;
+            trackL[i] *= gain;
+            trackR[i] *= gain;
+          }
+        }
+      }
+
+      // 4. volume + pan, with automation interpolated across the block
+      const volLane = track.automation.volume;
+      const panLane = track.automation.pan;
+      const tickStart = startSample * ticksPerSample;
+      const tickEnd = (startSample + frames) * ticksPerSample;
+      const volStart = volLane.mode !== 'off' && volLane.points.length ? automationValueAt(volLane.points, tickStart) : null;
+      const volEnd = volLane.mode !== 'off' && volLane.points.length ? automationValueAt(volLane.points, tickEnd) : null;
+      const panStart = panLane.mode !== 'off' && panLane.points.length ? automationValueAt(panLane.points, tickStart) : null;
+      const panEnd = panLane.mode !== 'off' && panLane.points.length ? automationValueAt(panLane.points, tickEnd) : null;
+
+      const gStart = dbToGain(volStart ?? track.volumeDb);
+      const gEnd = dbToGain(volEnd ?? track.volumeDb);
+      const [l0, r0] = panGains(panStart ?? track.pan);
+      const [l1, r1] = panGains(panEnd ?? track.pan);
+      const inv = 1 / frames;
+      const send = track.send;
+
+      for (let i = 0; i < frames; i++) {
+        const t = i * inv;
+        const gl = (l0 + (l1 - l0) * t) * (gStart + (gEnd - gStart) * t);
+        const gr = (r0 + (r1 - r0) * t) * (gStart + (gEnd - gStart) * t);
+        trackL[i] *= gl;
+        trackR[i] *= gr;
+      }
+
+      // 5. plugin delay compensation: every path is delayed to the longest one
+      this.applyDelay(ti, trackL, frames, 0);
+      this.applyDelay(ti, trackR, frames, 1);
+
+      let peak = 0;
+      for (let i = 0; i < frames; i++) {
+        const l = trackL[i];
+        const r = trackR[i];
+        outL[i] += l;
+        outR[i] += r;
+        if (send > 0) {
+          sendL[i] += l * send;
+          sendR[i] += r * send;
+        }
+        const a = Math.abs(l);
+        const b = Math.abs(r);
+        if (a > peak) peak = a;
+        if (b > peak) peak = b;
+      }
+      if (peak > this.trackPeaks[ti]) this.trackPeaks[ti] = peak;
+    }
+
+    // 6. reverb return
+    this.reverb.process(sendL, sendR, frames, outL, outR, this.reverbReturn);
+
+    // 7. master
+    const mv = this.masterVolume;
+    let peakL = 0;
+    let peakR = 0;
+    for (let i = 0; i < frames; i++) {
+      const l = outL[i] * mv;
+      const r = outR[i] * mv;
+      outL[i] = l;
+      outR[i] = r;
+      const al = Math.abs(l);
+      const ar = Math.abs(r);
+      if (al > peakL) peakL = al;
+      if (ar > peakR) peakR = ar;
+    }
+    if (peakL > this.masterPeakL) this.masterPeakL = peakL;
+    if (peakR > this.masterPeakR) this.masterPeakR = peakR;
+  }
+}
