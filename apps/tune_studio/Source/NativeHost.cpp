@@ -382,7 +382,11 @@ void NativeHost::handleScanPlugins()
             auto* format = formatManager.getFormat (i);
             if (format == nullptr || ! format->canScanForPlugins())
                 continue;
-            const auto wildcard = format->getFileExtensions().joinIntoString (";");
+            const auto formatName = format->getName();
+            juce::String wildcard = "*";
+            if (formatName.containsIgnoreCase ("VST3")) wildcard = "*.vst3";
+            else if (formatName.containsIgnoreCase ("AudioUnit") || formatName.contains ("AU")) wildcard = "*.component";
+            else if (formatName.containsIgnoreCase ("VST")) wildcard = "*.dll;*.so;*.dylib";
             const auto searchPath = format->getDefaultLocationsToSearch();
             for (int p = 0; p < searchPath.getNumPaths(); ++p)
             {
@@ -390,7 +394,7 @@ void NativeHost::handleScanPlugins()
                 if (! directory.isDirectory())
                     continue;
                 juce::Array<juce::File> files;
-                directory.findChildFiles (files, juce::File::findFiles, true, wildcard);
+                directory.findChildFiles (files, juce::File::findFilesAndDirectories, true, wildcard);
                 for (const auto& file : files)
                 {
                     juce::OwnedArray<juce::PluginDescription> types;
