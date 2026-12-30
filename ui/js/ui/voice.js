@@ -2,8 +2,8 @@
 // text command palette (Ctrl/Cmd+K). The commands themselves are parsed on the
 // device by ui/js/voice.js — no cloud service and no API key.
 
-import { el, toast } from '../controls.js';
-import { runVoiceCommand, VOICE_HELP } from '../voice.js';
+import { el, toast, openDialog } from '../controls.js';
+import { runVoiceCommand, VOICE_HELP, customLexiconEntries, saveCustomLexicon } from '../voice.js';
 
 export function createVoiceUI({ store, engine, app }) {
   const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
@@ -34,9 +34,51 @@ export function createVoiceUI({ store, engine, app }) {
   }, '🎤 Listen');
 
   const langSelect = el('select', {
-    class: 'input', style: { width: 'auto' },
+    class: 'input', style: { width: 'auto' }, title: 'Recognition language',
     onchange: (event) => { language = event.target.value; },
-  }, el('option', { value: 'en-US' }, 'English'), el('option', { value: 'fa-IR' }, 'فارسی'));
+  },
+  el('option', { value: 'en-US' }, 'English'),
+  el('option', { value: 'fa-IR' }, 'فارسی'),
+  el('option', { value: 'ckb-IQ' }, 'کوردی · سۆرانی'),
+  el('option', { value: 'kmr-TR' }, 'Kurdî · Kurmancî'),
+  el('option', { value: 'haw-IR' }, 'هەورامی'),
+  );
+
+  const lexiconBtn = el('button', {
+    class: 'btn sm', title: 'Your own words: Hawrami, local dialect, studio slang',
+    onclick: () => openLexicon(),
+  }, 'Lexicon…');
+
+  const openLexicon = () => {
+    const lines = customLexiconEntries().map((entry) => `${entry.phrase} = ${entry.command}`).join('\n');
+    const area = el('textarea', {
+      class: 'input', rows: '8', style: { height: '160px', padding: '8px', fontFamily: 'ui-monospace, monospace', fontSize: '12px' },
+      placeholder: 'بەرز بکە = turn up\nکەم بکە = turn down\nژمارە = bar',
+    });
+    area.value = lines;
+    const dialog = openDialog({
+      title: 'Voice lexicon · your words',
+      width: 'min(560px, 100%)',
+      body: el('div', {},
+        el('div', { class: 'hint-text', style: { marginBottom: '8px' } },
+          'One rule per line: your phrase = a command. The phrase on the left is matched (any language or dialect, including Hawrami), and replaced by the command on the right before parsing.'),
+        area,
+        el('div', { class: 'hint-text', style: { marginTop: '10px', lineHeight: '1.7' } },
+          'Commands you can put on the right: play · pause · stop · record · loop on · loop off · back to start · go to bar · tempo · undo · redo · save · export · turn up · turn down · mute · unmute · solo · unsolo · left · right · center · reverb · add audio track · add instrument track · delete track · arm · split · quantize · duplicate clip · delete clip · zoom in · zoom out · mixer · arrange · plus track names (drums, bass, vocal, pad …).'),
+      ),
+      footer: [
+        el('button', { class: 'btn', onclick: () => dialog.close() }, 'Cancel'),
+        el('button', {
+          class: 'btn active',
+          onclick: () => {
+            const saved = saveCustomLexicon(area.value);
+            dialog.close();
+            toast(`${saved.length} custom phrase${saved.length === 1 ? '' : 's'} saved`);
+          },
+        }, 'Save'),
+      ],
+    });
+  };
 
   const helpBtn = el('button', {
     class: 'btn sm', title: 'What can I say?',
@@ -50,7 +92,7 @@ export function createVoiceUI({ store, engine, app }) {
       helpBtn,
       el('button', { class: 'btn sm ghost', title: 'Close (Esc)', onclick: () => close() }, '✕'),
     ),
-    el('div', { class: 'voice-row' }, micBtn, langSelect, input),
+    el('div', { class: 'voice-row' }, micBtn, langSelect, lexiconBtn, input),
     status, transcript, feedback, helpList, historyList,
   );
   document.body.append(root);
@@ -68,9 +110,9 @@ export function createVoiceUI({ store, engine, app }) {
 
   function timelineHint() {
     if (!SR) {
-      status.textContent = 'Speech recognition is not available in this browser — type the command instead (Ctrl/Cmd+K).';
+      status.textContent = 'Speech recognition is not available in this browser — type the command instead (Ctrl/Cmd+K). Kurdish and Hawrami work best by typing or with Lexicon rules.';
     } else if (!listening) {
-      status.textContent = 'Tap Listen and speak, or type a command.';
+      status.textContent = 'Tap Listen and speak, or type a command — English, فارسی, کوردی, هەورامی.';
     }
   }
 

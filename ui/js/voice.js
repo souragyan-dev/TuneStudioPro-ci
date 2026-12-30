@@ -2,15 +2,18 @@
 //
 // FlowState-style "producer assist", but with no cloud AI and no API key: the
 // transcript (from the browser's speech recogniser or typed into the command
-// palette with Ctrl/Cmd+K) is parsed locally with deterministic rules in English
-// and Persian. Everything it does goes through the normal actions, so every
-// voice command lands in the undo history.
+// palette with Ctrl/Cmd+K) is parsed locally with deterministic rules in English,
+// Persian, and Kurdish (Sorani, Kurmanji, plus Hawrami through the lexicon).
+// Everything it does goes through the normal actions, so every voice command
+// lands in the undo history.
 
 import * as actions from './actions.js';
 import { barTicks, TICKS_PER_QUARTER } from './store.js';
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+export const CUSTOM_LEXICON_KEY = 'tune.voiceLexicon';
 
 const NUMBER_WORDS = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -26,15 +29,135 @@ const NUMBER_WORDS = {
 export function normalizeCommand(text) {
   return String(text || '')
     .toLowerCase()
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')   // Arabic diacritics and tatweel
+    .replace(/[\u200c\u200d\u200e\u200f]/g, '')    // zero-width joiners and marks
+    .replace(/[كڪ]/g, 'ک')                        // Arabic kaf → keheh (Persian / Kurdish)
+    .replace(/[ىي]/g, 'ی')                        // Arabic yeh → yeh
+    .replace(/ة/g, 'ه')
+    .replace(/[أإآ]/g, 'ا')
     .replace(/[۰-۹]/g, (d) => String(FA_DIGITS.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
-    .replace(/[،,.;!?؟]/g, ' ')
+    .replace(/[،,.;!?؟«»"“”]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 export function hasPersian(text) {
   return /[\u0600-\u06FF]/.test(text || '');
+}
+
+/** Kurdish (Sorani / Hawrami) text carries these letters; Persian does not. */
+export function detectLanguage(text) {
+  const value = String(text || '');
+  if (/[ەڕڵۆێڤ]/.test(value)) return 'ckb';
+  if (/[\u0600-\u06FF]/.test(value)) return 'fa';
+  return 'en';
+}
+
+/**
+ * Phrase → canonical English command. Applied to the normalised transcript
+ * before parsing, so every command works in every language. Kurdish (Sorani and
+ * Kurmanji) is built in; Hawrami and any local wording come from the custom
+ * lexicon the user edits in the voice panel (stored in localStorage).
+ */
+const PHRASE_ALIASES = [
+  // ── Kurdish · Sorani ──────────────────────────────────────────────────
+  ['پەخش بکە', 'play'], ['پەخشکردن', 'play'], ['پەخش', 'play'], ['لێی بدە', 'play'], ['لێبدە', 'play'], ['ژەنین', 'play'],
+  ['بوەستە', 'stop'], ['بوەستێنە', 'stop'], ['وەستان', 'stop'], ['ڕاگرە', 'stop'], ['ڕایگرە', 'stop'],
+  ['وەستانی کاتی', 'pause'], ['پاوز', 'pause'],
+  ['تۆمار بکە', 'record'], ['تۆمارکردن', 'record'], ['تۆمار', 'record'],
+  ['بێ دەنگ بکە', 'mute'], ['بێدەنگ بکە', 'mute'], ['بێدەنگ', 'mute'], ['بێ دەنگ', 'mute'],
+  ['سۆلۆ بکە', 'solo'], ['سۆلۆ', 'solo'],
+  ['بەرز بکەرەوە', 'turn up'], ['بەرز بکە', 'turn up'], ['بەرزتر', 'turn up'], ['زیاد بکە', 'turn up'], ['بلندتر', 'turn up'],
+  ['کەم بکەرەوە', 'turn down'], ['کەم بکە', 'turn down'], ['نزم بکەرەوە', 'turn down'], ['نزم بکە', 'turn down'], ['نزمتر', 'turn down'], ['کەمتر', 'turn down'],
+  ['چەپ', 'left'], ['ڕاست', 'right'], ['ناوەڕاست', 'center'],
+  ['پاشەکەوت بکە', 'save'], ['پاشەکەوتکردن', 'save'], ['پاشەکەوت', 'save'],
+  ['هەناردە بکە', 'export'], ['هەناردەکردن', 'export'], ['هەناردە', 'export'],
+  ['گەڕاندنەوە', 'undo'], ['پاشگەزبوونەوە', 'undo'], ['بگەڕێوە', 'undo'],
+  ['دووبارەکردنەوە', 'redo'],
+  ['لووپ بکە', 'loop on'], ['لووپ', 'loop'], ['دووبارە بکە', 'loop on'],
+  ['خێرایی', 'tempo'], ['خێرای', 'tempo'],
+  ['بڕۆ بۆ سەرەتا', 'back to start'], ['دەستپێک', 'back to start'], ['سەرەتا', 'back to start'],
+  ['بڕۆ بۆ', 'go to bar'], ['میزانی', 'bar'], ['میزان', 'bar'],
+  ['تراکی نوێ زیاد بکە', 'add audio track'], ['تراکی نوێ', 'add audio track'],
+  ['تراکی ساز', 'add instrument track'], ['تراکی سینت', 'add instrument track'],
+  ['تراک بسڕەوە', 'delete track'], ['تراکەکە بسڕەوە', 'delete track'], ['بسڕەوە', 'delete track'],
+  ['ئامادە بکە', 'arm'], ['جێگیر بکە', 'arm'],
+  ['پارچە بکە', 'split'], ['ببڕە', 'split'], ['بڕینی', 'split'],
+  ['کوانتایز', 'quantize'],
+  ['میکسەر', 'mixer'], ['هێڵی کات', 'arrange'], ['تایملاین', 'arrange'],
+  ['یارمەتی', 'help'],
+  ['تراک', 'track'], ['بێدەنگ مەکە', 'unmute'], ['سۆلۆ مەکە', 'unsolo'],
+  ['ڕیڤێرب', 'reverb'], ['ریڤێرب', 'reverb'], ['ڕێڤەرب', 'reverb'],
+  ['کلیپەکە دووبارە بکە', 'duplicate clip'], ['کلیپ بسڕەوە', 'delete clip'],
+  ['گەورەتر', 'zoom in'], ['بچووکتر', 'zoom out'],
+  ['تەپڵ', 'drums'], ['طەپڵ', 'drums'], ['درام', 'drums'], ['درامز', 'drums'],
+  ['گۆرانیبێژ', 'vocal'], ['گۆرانی', 'vocal'], ['ڤۆکال', 'vocal'], ['دەنگی', 'vocal'],
+  ['کیبۆرد', 'keys'], ['پیانۆ', 'piano'], ['گیتار', 'guitar'], ['سینت', 'synth'], ['پد', 'pad'],
+  // ── Kurdish · Kurmanji (Latin) ────────────────────────────────────────
+  ['bilîz', 'play'], ['lê de', 'play'], ['lêde', 'play'], ['jenîn', 'play'],
+  ['rawestîne', 'stop'], ['rawestan', 'stop'], ['rawestîne', 'stop'],
+  ['pauze', 'pause'], ['bêdeng bike', 'mute'], ['bê deng bike', 'mute'],
+  ['solo bike', 'solo'], ['bilind bike', 'turn up'], ['bilindtir', 'turn up'], ['zêde bike', 'turn up'],
+  ['kêm bike', 'turn down'], ['nizm bike', 'turn down'], ['nizmtir', 'turn down'],
+  ['çep', 'left'], ['rast', 'right'], ['navend', 'center'],
+  ['qeyd bike', 'record'], ['tomar bike', 'save'], ['tomar', 'save'],
+  ['derxîne', 'export'], ['derxistin', 'export'],
+  ['vegerre', 'undo'], ['vegerandin', 'undo'], ['dubare bike', 'loop on'], ['loop bike', 'loop on'],
+  ['lez', 'tempo'], ['stranbêj', 'vocal'], ['deng', 'vocal'], ['stran', 'vocal'],
+];
+
+function readCustomLexicon() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(CUSTOM_LEXICON_KEY);
+    if (!raw) return [];
+    const entries = JSON.parse(raw);
+    if (!Array.isArray(entries)) return [];
+    return entries
+      .filter((entry) => entry && entry.phrase && entry.command)
+      .map((entry) => [normalizeCommand(entry.phrase), normalizeCommand(entry.command)]);
+  } catch (error) {
+    return [];
+  }
+}
+
+export function customLexiconEntries() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const entries = JSON.parse(localStorage.getItem(CUSTOM_LEXICON_KEY) || '[]');
+    return Array.isArray(entries) ? entries : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+export function saveCustomLexicon(lines) {
+  const entries = [];
+  for (const line of String(lines || '').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const parts = trimmed.split('=');
+    if (parts.length < 2) continue;
+    const phrase = parts[0].trim();
+    const command = parts.slice(1).join('=').trim();
+    if (phrase && command) entries.push({ phrase, command });
+  }
+  try {
+    localStorage.setItem(CUSTOM_LEXICON_KEY, JSON.stringify(entries));
+  } catch (error) { /* storage may be unavailable */ }
+  return entries;
+}
+
+function applyAliases(text, aliases) {
+  let out = ` ${text} `;
+  const sorted = [...aliases].sort((a, b) => b[0].length - a[0].length);
+  for (const [phrase, replacement] of sorted) {
+    if (!phrase) continue;
+    const needle = ` ${phrase} `;
+    if (out.includes(needle)) out = out.split(needle).join(` ${replacement} `);
+  }
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 /** Reads a number from digits or words ("bar sixteen", "میزان ۱۶", "twenty"). */
@@ -61,15 +184,15 @@ export function readNumber(text) {
   return null;
 }
 
-// Persian instrument words that should find tracks named in English (and vice versa).
+// Instrument words in Persian and Kurdish that should find tracks named in English.
 const TRACK_ALIASES = [
-  ['drum', ['درام', 'درامز', 'درامها', 'کیک', 'kick', 'snare']],
+  ['drum', ['درام', 'درامز', 'درامها', 'کیک', 'kick', 'snare', 'تەپڵ', 'طەپڵ', 'تەپڵەکان', 'درام']],
   ['bass', ['باس', 'بیس']],
-  ['vocal', ['وکال', 'وکالز', 'خواننده', 'آواز']],
+  ['vocal', ['وکال', 'وکالز', 'خواننده', 'آواز', 'گۆرانیبێژ', 'گۆرانی', 'ڤۆکال', 'دەنگ', 'stranbêj', 'stran']],
   ['pad', ['پد']],
   ['guitar', ['گیتار']],
-  ['piano', ['پیانو']],
-  ['key', ['کیبورد']],
+  ['piano', ['پیانو', 'پیانۆ']],
+  ['key', ['کیبورد', 'کیبۆرد', 'کەیبۆرد']],
   ['synth', ['سینت', 'سینتی']],
   ['perc', ['پرکاشن', 'کوبهای']],
   ['string', ['استرینگ']],
@@ -170,6 +293,8 @@ export const VOICE_HELP = [
   'open mixer · arrange view · zoom in / zoom out',
   'undo · redo · save · export mixdown · what can I say',
   'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
+  'و کوردی: «پەخش بکە»، «بوەستە»، «تۆمار بکە»، «بێدەنگ بکە»، «تەپڵ بەرز بکە»، «تەپڵ کەم بکە»، «میزانی ٤»، «لووپ بکە»، «میکسەر»، «گەڕاندنەوە».',
+  'هەورامی و هر دیالێکتی تر: لە «Lexicon…» وشەکانت بنووسە، بۆ نموونە «بەرز بکە = turn up».',
 ];
 
 function clampDb(value) {
@@ -186,12 +311,16 @@ function trackLabel(track) {
 export function runVoiceCommand(rawText, ctx) {
   const { store, engine, app } = ctx;
   const original = String(rawText || '').trim();
-  const text = normalizeCommand(original);
+  const normalized = normalizeCommand(original);
+  const text = applyAliases(normalized, [...readCustomLexicon(), ...PHRASE_ALIASES]);
   const persian = hasPersian(original);
-  if (!text) return { ok: false, message: persian ? 'چیزی نشنیدم.' : 'I did not hear anything.' };
+  const lang = detectLanguage(original);
+  if (!text) {
+    return { ok: false, message: lang === 'ckb' ? 'هیچم نەبیست.' : persian ? 'چیزی نشنیدم.' : 'I did not hear anything.' };
+  }
 
-  const say = (en, fa) => ({ ok: true, message: persian ? fa : en });
-  const fail = (en, fa) => ({ ok: false, message: persian ? fa : en });
+  const say = (en, fa, ku) => ({ ok: true, message: lang === 'en' ? en : lang === 'fa' ? fa : (ku || en) });
+  const fail = (en, fa, ku) => ({ ok: false, message: lang === 'en' ? en : lang === 'fa' ? fa : (ku || en) });
 
   // ── help ──────────────────────────────────────────────────────────────
   if (/^(help|what can i (say|do)|commands|list commands|راهنما|چه دستور|چی میتونم بگم|کمک)/.test(text)) {
@@ -205,7 +334,7 @@ export function runVoiceCommand(rawText, ctx) {
   // ── transport ─────────────────────────────────────────────────────────
   if (/^(play|start playing|پخش|شروع پخش|بزن بریم)$/.test(text) || /\bplay\b/.test(text) && !/playhead|play from/.test(text) && !/پخش/.test(text) && text.split(' ').length <= 2) {
     app.togglePlay();
-    return say('Playing.', 'پخش شد.');
+    return say('Playing.', 'پخش شد.', 'پەخش دەکرێت.');
   }
   if (/\bplay from bar\b/.test(text) || /پخش از میزان/.test(text)) {
     const number = readNumber(text);
@@ -217,80 +346,80 @@ export function runVoiceCommand(rawText, ctx) {
   }
   if (/^(stop|stop playback|توقف|استپ)$/.test(text) || /\bstop\b/.test(text) && text.split(' ').length <= 2) {
     app.stop();
-    return say('Stopped.', 'متوقف شد.');
+    return say('Stopped.', 'متوقف شد.', 'وەستا.');
   }
   if (/^(pause|مکث)$/.test(text)) {
     engine.pause();
-    return say('Paused.', 'مکث شد.');
+    return say('Paused.', 'مکث شد.', 'وەستانی کاتی.');
   }
   if (/^(record|start recording|ضبط|ضبط کن|رکورد|شروع ضبط)$/.test(text)) {
     app.toggleRecord();
-    return say('Recording…', 'ضبط شروع شد…');
+    return say('Recording…', 'ضبط شروع شد…', 'تۆمار دەکرێت…');
   }
   if (/(loop|لوپ).*(off|خاموش|no|stop)|^(no loop|loop off|لوپ خاموش)$/.test(text)) {
     actions.setLoop(store, { enabled: false });
-    return say('Loop off.', 'لوپ خاموش شد.');
+    return say('Loop off.', 'لوپ خاموش شد.', 'لووپ ناکارا کرا.');
   }
   if (/^(loop|لوپ)$|(loop|لوپ).*(on|روشن|start|بزن)|(turn on|enable|روشن).*(loop|لوپ)/.test(text)) {
     actions.setLoop(store, { enabled: true });
-    return say('Loop on.', 'لوپ روشن شد.');
+    return say('Loop on.', 'لوپ روشن شد.', 'لووپ کارا کرا.');
   }
   if (/^(back to start|go to start|go home|برو اول|برو به اول|اول برو)$/.test(text)) {
     engine.seek(0);
-    return say('Back to the start.', 'رفت به اول.');
+    return say('Back to the start.', 'رفت به اول.', 'گەڕایەوە سەرەتا.');
   }
   if (/^(go to bar|jump to bar|bar|برو به میزان|برو میزان|برو به بار|میزان|بار)/.test(text)) {
     const number = readNumber(text);
     if (number && number.value >= 1) {
       engine.seekTicks((number.value - 1) * barTicks(store.project));
-      return say(`At bar ${number.value}.`, `رفت به میزان ${number.value}.`);
+      return say(`At bar ${number.value}.`, `رفت به میزان ${number.value}.`, `چوو بۆ میزانی ${number.value}.`);
     }
-    return fail('Which bar?', 'کدام میزان؟');
+    return fail('Which bar?', 'کدام میزان؟', 'کام میزان؟');
   }
   if (/tempo|bpm|تمپو|ضرب در دقیقه/.test(text)) {
     const number = readNumber(text);
     if (number) {
       actions.updateTempo(store, number.value);
-      return say(`Tempo is ${Math.round(store.project.tempo.bpm)} BPM.`, `تمپو ${Math.round(store.project.tempo.bpm)} شد.`);
+      return say(`Tempo is ${Math.round(store.project.tempo.bpm)} BPM.`, `تمپو ${Math.round(store.project.tempo.bpm)} شد.`, `خێرایی بوو بە ${Math.round(store.project.tempo.bpm)} BPM.`);
     }
-    return fail('Give me a tempo, for example "tempo 120".', 'عدد تمپو را بگو؛ مثلاً «تمپو ۱۲۰».');
+    return fail('Give me a tempo, for example "tempo 120".', 'عدد تمپو را بگو؛ مثلاً «تمپو ۱۲۰».', 'ژمارەی خێرایی بڵێ؛ بۆ نموونە «تمپو ١٢٠».');
   }
   if (/^(undo|undo that|بازگردان|آندو|برگردان)$/.test(text)) {
-    if (store.undo()) return say('Undone.', 'برگشت عقب.');
-    return fail('Nothing to undo.', 'چیزی برای برگشت نیست.');
+    if (store.undo()) return say('Undone.', 'برگشت عقب.', 'گەڕێندرایەوە.');
+    return fail('Nothing to undo.', 'چیزی برای برگشت نیست.', 'هیچ شتێک نییە بۆ گەڕاندنەوە.');
   }
   if (/^(redo|دوباره|ریدو)$/.test(text)) {
-    if (store.redo()) return say('Redone.', 'دوباره انجام شد.');
-    return fail('Nothing to redo.', 'چیزی برای تکرار نیست.');
+    if (store.redo()) return say('Redone.', 'دوباره انجام شد.', 'دووبارە کرا.');
+    return fail('Nothing to redo.', 'چیزی برای تکرار نیست.', 'هیچ شتێک نییە بۆ دووبارەکردنەوە.');
   }
   if (/^(save|save project|ذخیره|ذخیره کن)$/.test(text)) {
     app.saveProject();
-    return say('Saving the project…', 'پروژه ذخیره می‌شود…');
+    return say('Saving the project…', 'پروژه ذخیره می‌شود…', 'پڕۆژە پاشەکەوت دەکرێت…');
   }
   if (/export|mixdown|bounce|خروجی|اکسپورت/.test(text)) {
     app.exportMix();
-    return say('Opening the export dialog.', 'پنجرهٔ خروجی باز شد.');
+    return say('Opening the export dialog.', 'پنجرهٔ خروجی باز شد.', 'پەنجەرەی هەناردە کرایەوە.');
   }
   if (/^(zoom in|بزرگ‌نمایی|زوم این)$/.test(text)) { app.zoom(1); return say('Zoomed in.', 'بزرگ‌تر شد.'); }
   if (/^(zoom out|کوچک‌نمایی|زوم اوت)$/.test(text)) { app.zoom(-1); return say('Zoomed out.', 'کوچک‌تر شد.'); }
-  if (/^(open )?(mixer|mix view)|^(برو )?میکسر/.test(text)) { app.setView('mix'); return say('Mixer.', 'نمای میکسر.'); }
-  if (/^(arrange|arrange view|تایم‌لاین|آرنج|نمای تنظیم)/.test(text)) { app.setView('arrange'); return say('Arrange view.', 'نمای تایم‌لاین.'); }
+  if (/^(open )?(mixer|mix view)|^(برو )?میکسر/.test(text)) { app.setView('mix'); return say('Mixer.', 'نمای میکسر.', 'میکسەر.'); }
+  if (/^(arrange|arrange view|تایم‌لاین|آرنج|نمای تنظیم)/.test(text)) { app.setView('arrange'); return say('Arrange view.', 'نمای تایم‌لاین.', 'هێڵی کات.'); }
 
   // ── tracks ────────────────────────────────────────────────────────────
   if (/(add|new|create).*(instrument|synth|midi).*track|ترک (ساز|سینت|میدی)|ساز جدید/.test(text)) {
     const track = actions.addInstrumentTrack(store);
-    return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`);
+    return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`, `تراکی ${track.name} زیاد کرا.`);
   }
   if (/(add|new|create).*(audio )?track|ترک (صوتی )?جدید|ترک جدید/.test(text)) {
     const track = actions.addTrack(store);
-    return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`);
+    return say(`${track.name} added.`, `ترک ${track.name} اضافه شد.`, `تراکی ${track.name} زیاد کرا.`);
   }
   if (/(delete|remove).*track|ترک.*(حذف|پاک)/.test(text)) {
     const track = matchTrack(store, text);
     if (!track) return fail('Which track?', 'کدام ترک؟');
     const name = track.name;
     actions.deleteTrack(store, track.id);
-    return say(`${name} deleted.`, `ترک ${name} حذف شد.`);
+    return say(`${name} deleted.`, `ترک ${name} حذف شد.`, `${name} سڕایەوە.`);
   }
   if (/(duplicate|copy).*track|تکثیر ترک|کپی ترک/.test(text)) {
     const track = matchTrack(store, text);
@@ -313,9 +442,9 @@ export function runVoiceCommand(rawText, ctx) {
   }
   if (/\bmute\b|میوت|بی ?صدا/.test(text)) {
     const track = matchTrack(store, text);
-    if (!track) return fail('Which track?', 'کدام ترک؟');
+    if (!track) return fail('Which track?', 'کدام ترک؟', 'کام تراک؟');
     actions.updateTrack(store, track.id, { mute: true }, 'Mute');
-    return say(`${track.name} muted.`, `${track.name} بی‌صدا شد.`);
+    return say(`${track.name} muted.`, `${track.name} بی‌صدا شد.`, `${track.name} بێدەنگ کرا.`);
   }
   if (/\bunsolo\b|از سولو دربیار/.test(text)) {
     const track = matchTrack(store, text);
@@ -325,11 +454,11 @@ export function runVoiceCommand(rawText, ctx) {
   }
   if (/\bsolo\b|سولو/.test(text)) {
     const track = matchTrack(store, text);
-    if (!track) return fail('Which track?', 'کدام ترک؟');
+    if (!track) return fail('Which track?', 'کدام ترک؟', 'کام تراک؟');
     actions.updateTrack(store, track.id, { solo: true }, 'Solo');
-    return say(`${track.name} soloed.`, `${track.name} سولو شد.`);
+    return say(`${track.name} soloed.`, `${track.name} سولو شد.`, `${track.name} سۆلۆ کرا.`);
   }
-  if (/(pan|پن).*(left|راست|right|center|centre|وسط|چپ)|^(left|right|center)$/.test(text)) {
+  if (/(pan|پن).*(left|راست|right|center|centre|وسط|چپ)|\b(left|right|center)\b/.test(text)) {
     const track = matchTrack(store, text);
     if (!track) return fail('Which track?', 'کدام ترک؟');
     let pan = track.pan;
@@ -368,7 +497,7 @@ export function runVoiceCommand(rawText, ctx) {
     const delta = readDelta(text);
     const value = clampDb(track.volumeDb + delta);
     actions.commitParameter(store, track.id, 'volume', value);
-    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`);
+    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`, `${track.name} بوو بە ${value.toFixed(1)} dB.`);
   }
   if (/(turn down|lower|quieter|reduce|decrease|down)|(کم|پایین|آرام‌تر|آهسته)/.test(text) && !/reverb|tempo|پن|pan|stop/.test(text)) {
     const track = matchTrack(store, text);
@@ -376,7 +505,7 @@ export function runVoiceCommand(rawText, ctx) {
     const delta = readDelta(text);
     const value = clampDb(track.volumeDb - delta);
     actions.commitParameter(store, track.id, 'volume', value);
-    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`);
+    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`, `${track.name} بوو بە ${value.toFixed(1)} dB.`);
   }
   if (/set (the )?(volume|level)|volume (to )?|ولوم/.test(text)) {
     const track = matchTrack(store, text);
@@ -385,7 +514,7 @@ export function runVoiceCommand(rawText, ctx) {
     const negative = /minus|منفی/.test(text) && number.value > 0;
     const value = clampDb(negative ? -Math.abs(number.value) : number.value);
     actions.commitParameter(store, track.id, 'volume', value);
-    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`);
+    return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`, `${track.name} بوو بە ${value.toFixed(1)} dB.`);
   }
 
   // ── clips and notes ───────────────────────────────────────────────────
