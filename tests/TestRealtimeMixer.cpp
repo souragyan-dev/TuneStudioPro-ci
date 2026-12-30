@@ -140,7 +140,7 @@ TEST (realtime_mixer_automation_and_metering)
 
     RealtimeMixer mixer;
     mixer.prepare (project.sampleRate);
-    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.5f)));
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 96000, 0.5f)));
     mixer.setProject (project);
 
     const int total = 96000;
