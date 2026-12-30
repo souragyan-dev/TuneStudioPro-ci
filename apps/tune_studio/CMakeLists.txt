@@ -54,6 +54,11 @@ target_link_libraries(TuneStudioPro PRIVATE
 
 # The interface (index.html + ui/) is loaded from beside the executable, so the
 # same files that the web preview uses are shipped inside the desktop app.
+if(APPLE)
+  # AU plug-in editors (AUGenericView) live in the AudioUnit framework.
+  target_link_libraries(TuneStudioPro PRIVATE "-framework AudioUnit" "-framework CoreAudioKit" "-framework AudioToolbox")
+endif()
+
 add_custom_command(TARGET TuneStudioPro POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:TuneStudioPro>/ui"
