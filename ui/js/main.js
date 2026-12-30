@@ -396,6 +396,31 @@ async function handleNativeTake(message) {
   }
 }
 
+// ── MIDI recording: notes played while recording land on the instrument track ──
+const pendingNotes = [];
+
+function captureNoteOn(trackId, pitch, velocity) {
+  if (!store.transport.recording) return;
+  const track = store.findTrack(trackId);
+  if (!track || track.kind !== 'instrument') return;
+  pendingNotes.push({ trackId, pitch, velocity, tick: store.positionTicks() });
+}
+
+function captureNoteOff(trackId, pitch) {
+  if (!store.transport.recording) return;
+  for (let i = pendingNotes.length - 1; i >= 0; i--) {
+    const pending = pendingNotes[i];
+    if (pending.trackId !== trackId || pending.pitch !== pitch) continue;
+    pendingNotes.splice(i, 1);
+    const grid = 30;
+    const lengthTicks = Math.max(grid, Math.round((store.positionTicks() - pending.tick) / grid) * grid);
+    actions.addNote(store, trackId, actions.createNote({
+      tick: pending.tick, pitch: pending.pitch, lengthTicks, velocity: pending.velocity,
+    }));
+    return;
+  }
+}
+
 function handleMidiMessage(event) {
   const [status, pitch, velocity] = event.data;
   const kind = status & 0xf0;
@@ -404,6 +429,21 @@ function handleMidiMessage(event) {
   if (!target) return;
   if (kind === 0x90 && velocity > 0) engine.noteOn(target.id, pitch, velocity / 127);
   else if (kind === 0x80 || (kind === 0x90 && velocity === 0)) engine.noteOff(target.id, pitch);
+}
+
+function installNoteCapture() {
+  if (typeof engine.noteOn !== 'function' || typeof engine.noteOff !== 'function') return;
+  const originalOn = engine.noteOn.bind(engine);
+  const originalOff = engine.noteOff.bind(engine);
+  engine.noteOn = (trackId, pitch, velocity = 0.8) => {
+    originalOn(trackId, pitch, velocity);
+    captureNoteOn(trackId, pitch, velocity);
+  };
+  engine.noteOff = (trackId, pitch) => {
+    originalOff(trackId, pitch);
+    captureNoteOff(trackId, pitch);
+  };
+  store.on('recorded', () => pendingNotes.length = 0);
 }
 
 async function initMidiInput() {
@@ -487,6 +527,7 @@ async function main() {
   inspectorUI = createInspector({ store, engine, app });
   mixerUI = createMixerUI({ store, engine });
   createKeys({ store, app });
+  installNoteCapture();
   buildStatusBar();
   setView('arrange');
 

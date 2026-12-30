@@ -24,6 +24,16 @@ export function deleteTrack(store, trackId) {
   store.pruneSelection();
 }
 
+export function moveTrack(store, trackId, direction) {
+  store.do(direction < 0 ? 'Move track up' : 'Move track down', (draft) => {
+    const index = draft.tracks.findIndex((t) => t.id === trackId);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= draft.tracks.length) return;
+    const [track] = draft.tracks.splice(index, 1);
+    draft.tracks.splice(target, 0, track);
+  });
+}
+
 export function ensureMediaEntry(store, entry) {
   if (!entry) return;
   if (store.project.media.some((m) => m.id === entry.id)) return;

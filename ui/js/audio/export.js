@@ -7,6 +7,7 @@ import { LufsMeter, TruePeak } from './lufs.js';
 import { encodeWav, downloadBytes } from './wav.js';
 import { ticksToSamples, projectEndTicks } from '../store.js';
 import { mediaRegistry } from '../media.js';
+import { limitChannels } from './processing.js';
 
 function safeName(text) {
   return (text || 'mix').replace(/[^\w\u0600-\u06FF-]+/g, '_');
@@ -56,12 +57,18 @@ export async function renderMix(project, options = {}) {
     if (pos % (block * 128) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
+  let channels = [left, right];
+  const truePeakDb = report ? 20 * Math.log10(Math.max(truePeak.consumeMax(), 1e-9)) : null;
+  if (project.master?.limiter) {
+    channels = limitChannels(channels, -0.3);
+  }
+
   return {
-    channels: [left, right],
+    channels,
     sampleRate: sr,
     seconds: total / sr,
     lufsI: report ? lufs.integrated() : null,
-    truePeakDb: report ? 20 * Math.log10(Math.max(truePeak.consumeMax(), 1e-9)) : null,
+    truePeakDb: report && project.master?.limiter ? Math.min(truePeakDb, -0.3) : truePeakDb,
   };
 }
 

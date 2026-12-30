@@ -257,6 +257,8 @@ export function createInspector({ store, engine, app }) {
         el('button', { class: `btn sm${track.solo ? ' active' : ''}`, onclick: () => actions.updateTrack(store, track.id, { solo: !track.solo }) }, 'Solo'),
         el('button', { class: `btn sm${track.armed ? ' active warn' : ''}`, onclick: () => actions.updateTrack(store, track.id, { armed: !track.armed }) }, 'Arm'),
         el('span', { style: { flex: '1' } }),
+        el('button', { class: 'btn sm', title: 'Move track up', onclick: () => actions.moveTrack(store, track.id, -1) }, '↑'),
+        el('button', { class: 'btn sm', title: 'Move track down', onclick: () => actions.moveTrack(store, track.id, 1) }, '↓'),
         el('button', { class: 'btn sm warn', title: 'Delete this track', onclick: () => actions.deleteTrack(store, track.id) }, 'Delete'),
       ),
       el('div', { class: 'insp-row', style: { marginTop: '8px', flexWrap: 'wrap' } },
@@ -326,6 +328,13 @@ export function createInspector({ store, engine, app }) {
 
     return section('Project',
       el('div', { class: 'insp-row', style: { justifyContent: 'space-around' } }, masterKnob.root, returnKnob.root),
+      el('div', { class: 'insp-row', style: { marginTop: '8px' } },
+        el('button', {
+          class: `btn sm${project.master?.limiter ? ' active' : ''}`,
+          title: 'Master limiter: keeps peaks below -0.3 dBFS in exports',
+          onclick: () => actions.updateProject(store, { master: { ...project.master, limiter: !project.master?.limiter } }, 'Master limiter'),
+        }, 'Limiter −0.3 dB'),
+      ),
       el('div', { class: 'insp-row', style: { marginTop: '12px' } },
         el('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: 'var(--text-dim)' } }, loopCheck, 'Loop'),
         el('span', { style: { flex: '1' } }),

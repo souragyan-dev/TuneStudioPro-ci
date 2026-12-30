@@ -33,7 +33,7 @@ export function createProject(name = 'Untitled') {
     sampleRate: 48000,
     tempo: { bpm: 120, timeNumerator: 4, timeDenominator: 4 },
     loop: { enabled: false, startTicks: 0, endTicks: 4 * TICKS_PER_QUARTER },
-    master: { volumeDb: 0, reverbReturnDb: -8 },
+    master: { volumeDb: 0, reverbReturnDb: -8, limiter: false },
     media: [],
     tracks: [],
   };
