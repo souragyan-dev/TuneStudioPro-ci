@@ -24,7 +24,7 @@ const NUMBER_WORDS = {
   یازده: 11, دوازده: 12, سیزده: 13, چهارده: 14, پانزده: 15, شانزده: 16, هفده: 17,
   هجده: 18, نوزده: 19, بیست: 20, سی: 30, چهل: 40, پنجاه: 50, شصت: 60, هفتاد: 70,
   هشتاد: 80, نود: 90, صد: 100,
-  یه: 1, دوو: 2, سێ: 3, چوار: 4, پێنج: 5, شەش: 6, حەوت: 7, هەشت: 8, نۆ: 9, دە: 10,
+  یه: 1, یەک: 1, یە: 1, دوو: 2, سێ: 3, چوار: 4, پێنج: 5, شەش: 6, حەوت: 7, هەشت: 8, نۆ: 9, دە: 10,
   بیست: 20, سی: 30, چل: 40, پەنجا: 50, شەست: 60, حەوتا: 70, هەشتا: 80, نەوەد: 90, سەد: 100,
 };
 
@@ -95,6 +95,9 @@ const PHRASE_ALIASES = [
   ['ڕیڤێرب', 'reverb'], ['ریڤێرب', 'reverb'],
   ['کلیپەکە دووبارە بکە', 'duplicate clip'], ['کلیپ بسڕەوە', 'delete clip'],
   ['گەورەتر', 'zoom in'], ['بچووکتر', 'zoom out'],
+  // Hawrami verbs heard so far (the user's own wording keeps growing through the lexicon)
+  ['زیاو کەرە', 'add'], ['زیاو کەرەوە', 'add'], ['کەم کەرەوە', 'turn down'], ['بەرز کەرەوە', 'turn up'],
+  ['کلیپ', 'clip'], ['حذف بکە', 'delete'], ['تکثیر بکە', 'duplicate'],
   // ── Persian verb forms (English terms stay English) ───────────────────
   ['ببر بالا', 'turn up'], ['بیار بالا', 'turn up'], ['بالا ببر', 'turn up'], ['بالا ببرە', 'turn up'],
   ['ببر پایین', 'turn down'], ['بیار پایین', 'turn down'], ['پایین بیار', 'turn down'], ['پایین بکە', 'turn down'],
@@ -152,12 +155,49 @@ function applyAliases(text, aliases) {
     const needle = ` ${phrase} `;
     if (out.includes(needle)) out = out.split(needle).join(` ${replacement} `);
   }
+
+  // Kurdish words often carry a suffix ("تراکێ", "کلیپەکە"): strip it and look the
+  // base word up again, but only for tokens that contain Kurdish-specific letters.
+  const single = new Map();
+  for (const [phrase, replacement] of aliases) {
+    if (phrase && !phrase.includes(' ')) single.set(phrase, replacement);
+  }
+  if (single.size) {
+    const tokens = out.trim().split(' ');
+    let changed = false;
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (!KURDISH_LETTERS.test(token) || single.has(token)) continue;
+      const base = stemKurdishToken(token);
+      if (base !== token && single.has(base)) { tokens[i] = single.get(base); changed = true; }
+    }
+    if (changed) out = ` ${tokens.join(' ')} `;
+  }
   return out.replace(/\s+/g, ' ').trim();
+}
+
+const KURDISH_LETTERS = /[ەۆێڕڵڤ]/;
+const KURDISH_SUFFIXES = ['ەکانی', 'ەکان', 'ەکەی', 'ەکە', 'ێک', 'ێ', 'کە', 'ە'];
+
+function stemKurdishToken(token) {
+  let base = token;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const suffix of KURDISH_SUFFIXES) {
+      if (base.length > suffix.length + 1 && base.endsWith(suffix)) {
+        base = base.slice(0, -suffix.length);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return base;
 }
 
 /** Drops filler words so "save بکە" becomes "save" and anchored commands still match. */
 function stripFillers(text) {
-  const fillers = new Set(['بکە', 'بکەن', 'بکەوە', 'please', 'لطفا', 'please', 'ئێستا', 'ئە']);
+  const fillers = new Set(['بکە', 'بکەن', 'بکەوە', 'کەرە', 'بکەرە', 'کەن', 'please', 'لطفا', 'ئێستا', 'ئە']);
   return text.split(' ').filter((token) => token && !fillers.has(token)).join(' ').trim();
 }
 
@@ -427,7 +467,7 @@ export function runVoiceCommand(rawText, ctx) {
     for (let i = 0; i < count; i++) track = actions.addTrack(store);
     return say(`${count} track${count > 1 ? 's' : ''} added.`, `${count} ترک اضافه شد.`, `${count} تراک زیاد کرا.`);
   }
-  if (/(delete|remove).*track|ترک.*(حذف|پاک)/.test(text)) {
+  if (/(delete|remove).*track|track.*(delete|remove)|ترک.*(حذف|پاک)/.test(text)) {
     const track = matchTrack(store, text);
     if (!track) return fail('Which track?', 'کدام ترک؟');
     const name = track.name;
@@ -504,7 +544,7 @@ export function runVoiceCommand(rawText, ctx) {
   }
 
   // ── mix: volume ───────────────────────────────────────────────────────
-  if (/(turn up|louder|boost|raise|increase)|(بالا|زیاد|بیشتر|بلندتر)/.test(text) && !/reverb|tempo|پن|pan/.test(text)) {
+  if (/(turn up|louder|boost|raise|increase|\badd\b)|(بالا|زیاد|بیشتر|بلندتر)/.test(text) && !/reverb|tempo|پن|pan/.test(text)) {
     const track = matchTrack(store, text);
     if (!track) return fail('Which track?', 'کدام ترک؟');
     const delta = readDelta(text);
@@ -536,12 +576,12 @@ export function runVoiceCommand(rawText, ctx) {
     return done ? say('Clip split at the playhead.', 'کلیپ روی پلی‌هد برش خورد.')
       : fail('Move the playhead inside a clip first.', 'اول پلی‌هد را داخل یک کلیپ ببر.');
   }
-  if (/(duplicate|copy).*clip|تکثیر کلیپ|کپی کلیپ/.test(text)) {
+  if (/(duplicate|copy).*clip|clip.*(duplicate|copy)|تکثیر کلیپ|کپی کلیپ/.test(text)) {
     if (!store.selection.clipIds.length) return fail('Select a clip first.', 'اول یک کلیپ انتخاب کن.');
     actions.duplicateSelectedClips(store);
     return say('Clip duplicated.', 'کلیپ تکثیر شد.');
   }
-  if (/(delete|remove).*clip|حذف کلیپ|کلیپ رو پاک/.test(text)) {
+  if (/(delete|remove).*clip|clip.*(delete|remove)|حذف کلیپ|کلیپ رو پاک/.test(text)) {
     if (!store.selection.clipIds.length) return fail('Select a clip first.', 'اول یک کلیپ انتخاب کن.');
     actions.deleteSelectedClips(store);
     return say('Clip deleted.', 'کلیپ حذف شد.');
