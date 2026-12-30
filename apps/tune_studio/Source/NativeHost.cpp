@@ -104,7 +104,7 @@ NativeHost::NativeHost (juce::WebBrowserComponent& browserComponent)
         trackProcess (index, left, right, frames);
     };
 
-    formatManager.addDefaultFormats();
+    juce::addHeadlessDefaultFormatsToManager (formatManager);
 
     const auto error = deviceManager.initialiseWithDefaultDevices (0, 2);
     if (error.isNotEmpty())
