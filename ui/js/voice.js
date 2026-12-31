@@ -24,8 +24,8 @@ const NUMBER_WORDS = {
   یازده: 11, دوازده: 12, سیزده: 13, چهارده: 14, پانزده: 15, شانزده: 16, هفده: 17,
   هجده: 18, نوزده: 19, بیست: 20, سی: 30, چهل: 40, پنجاه: 50, شصت: 60, هفتاد: 70,
   هشتاد: 80, نود: 90, صد: 100,
-  یه: 1, یەک: 1, یە: 1, دوو: 2, دوە: 2, دوه: 2, سێ: 3, چوار: 4, پێنج: 5, پنج: 5, پەنج: 5, شەش: 6, شێش: 6, حەوت: 7, حەفت: 7, هەفت: 7, هەشت: 8, نۆ: 9, نەو: 9, دە: 10, دەه: 10,
-  بیست: 20, سی: 30, چل: 40, پەنجا: 50, پنجا: 50, شەست: 60, حەوتا: 70, هەفتا: 70, هەشتا: 80, نەوەد: 90, سەد: 100, سا: 100,
+  یه: 1, یەک: 1, یە: 1, یەرێ: 1, دوو: 2, دوە: 2, دوه: 2, دوۆێ: 2, سێ: 3, چوار: 4, پێنج: 5, پنج: 5, پەنج: 5, شەش: 6, شێش: 6, شش: 6, حەوت: 7, حەفت: 7, هەفت: 7, هەشت: 8, نۆ: 9, نەو: 9, دە: 10, دەه: 10,
+  بیست: 20, بیس: 20, سی: 30, چل: 40, پەنجا: 50, پنجا: 50, شەست: 60, شەس: 60, حەوتا: 70, هەفتا: 70, هەشتا: 80, نەوەد: 90, نەوە: 90, سەد: 100, سەوو: 100, سا: 100,
 };
 
 export function normalizeCommand(text) {
@@ -95,41 +95,50 @@ const PHRASE_ALIASES = [
   ['ڕیڤێرب', 'reverb'], ['ریڤێرب', 'reverb'],
   ['کلیپەکە دووبارە بکە', 'duplicate clip'], ['کلیپ بسڕەوە', 'delete clip'],
   ['گەورەتر', 'zoom in'], ['بچووکتر', 'zoom out'],
-  // Hawrami verbs heard so far (the user's own wording keeps growing through the lexicon)
-  ['زیاو کەرە', 'add'], ['زیاو کەرەوە', 'add'], ['کەم کەرەوە', 'turn down'], ['بەرز کەرەوە', 'turn up'],
-  ['کلیپ', 'clip'], ['حذف بکە', 'delete'], ['تکثیر بکە', 'duplicate'],
-  // ── Hawrami · from the user's own recordings (Part 1 & 2, Part 3) ─────
-  ['پەخشش کەرە', 'play'], ['پەخش کەرە', 'play'], ['پەلیش کەرە', 'play'], ['پلیش کەرە', 'play'],
-  ['پاوز کەرە', 'pause'], ['مەکەس کەرە', 'pause'],
-  ['ڕێکۆردش کەرە', 'record'], ['ڕێکۆرد کەرە', 'record'], ['رێکۆرد کەرە', 'record'], ['رکوردش کەرە', 'record'],
-  ['ڕۆشن کەرە', 'on'], ['روشن کەرە', 'on'], ['خاموش کەرە', 'off'], ['کوژێنەرەوە', 'off'],
-  ['بگەڕێوە بۆ ئەوەڵ', 'back to start'], ['بڕۆ بۆ ئەوەڵ', 'back to start'], ['بگەڕێوە بۆ سەرەتا', 'back to start'], ['برگرد به اول', 'back to start'],
-  ['بڕۆ بۆ میزانێ', 'go to bar'], ['بڕۆ بۆ بارێ', 'go to bar'], ['بڕۆ بۆ بار', 'go to bar'], ['بڕۆ بۆ', 'go to bar'], ['بڕۆ', 'go to bar'],
-  ['تەمپۆکە', 'tempo'], ['تەمپۆ', 'tempo'],
-  ['بڕشۆدماوە', 'undo'], ['بۆدماوە', 'undo'], ['بگەڕێنەوە', 'undo'],
-  ['دووبارە ئەنجام بدەوە', 'redo'], ['دووبارە کەرەوە', 'redo'],
-  ['سەیڤش کەرە', 'save'], ['سەیڤ کەرە', 'save'], ['سیڤ کەرە', 'save'], ['سیف کەرە', 'save'], ['سەیڤ', 'save'],
-  ['ئێکسپۆرت گیرە', 'export'], ['ئێکسپۆرت کەرە', 'export'], ['ئێکسپۆرت', 'export'], ['ئەکسپۆرت', 'export'], ['اکسپورت گیرە', 'export'],
-  ['بەرزش کەرە', 'turn up'], ['بەرز کەرە', 'turn up'], ['بڵند کەرە', 'turn up'],
-  ['کەمش کەرە', 'turn down'], ['کەم کەرە', 'turn down'], ['بەرە خوارەوە', 'turn down'], ['خوارەوە کەرە', 'turn down'],
-  ['میوتش کەرە', 'mute'], ['میوت کەرە', 'mute'], ['میوت', 'mute'], ['بێدەنگ کەرە', 'mute'],
-  ['دەنگەکە بگەڕێنەوە', 'unmute'], ['دەنگەکە گەڕێنەوە', 'unmute'], ['دەنگش بگەڕێنەوە', 'unmute'],
+  // ── Hawrami · exact wording from the user's written list (Parts 1–4) ──
+  ['پەخشش کەرەۆە', 'play'], ['پەخشش کەرەوە', 'play'], ['پەخشش کەرە', 'play'], ['پەخش کەرە', 'play'], ['پەلیش کەرە', 'play'], ['پلیش کەرە', 'play'],
+  ['مدرنەش', 'stop'], ['مدرنە', 'stop'], ['مدرە', 'pause'], ['پاوز کەرە', 'pause'],
+  ['رکۆردش کەرە', 'record'], ['ڕێکۆردش کەرە', 'record'], ['ڕێکۆرد کەرە', 'record'], ['رێکۆرد کەرە', 'record'], ['رکوردش کەرە', 'record'],
+  ['لوپەکەی', 'loop'], ['لووپەکەی', 'loop'], ['لوپەکە', 'loop'], ['لووپەکە', 'loop'], ['لوپ', 'loop'],
+  ['رۆشن کەرە', 'on'], ['ڕۆشن کەرە', 'on'], ['روشن کەرە', 'on'],
+  ['کۆشنەۆە', 'off'], ['کۆشنەوە', 'off'], ['گیسنەنە', 'off'], ['گیسنەنەوە', 'off'], ['خاموش کەرە', 'off'], ['کوژێنەرەوە', 'off'],
+  ['گێڵەوە پەی ئەوەڵی', 'back to start'], ['گێڵەوە پەی ئەوەڵ', 'back to start'], ['گێڵەوە پەی ئەوەڵ', 'back to start'], ['بگەڕێوە بۆ ئەوەڵ', 'back to start'], ['بڕۆ بۆ ئەوەڵ', 'back to start'], ['برگرد به اول', 'back to start'],
+  ['لوۆە پەی میزانوو', 'go to bar'], ['لوۆە پەی باروو', 'go to bar'], ['لوۆە پەی', 'go to bar'], ['بڕۆ بۆ میزانێ', 'go to bar'], ['بڕۆ بۆ بارێ', 'go to bar'], ['بڕۆ بۆ بار', 'go to bar'], ['بڕۆ بۆ', 'go to bar'], ['بڕۆ', 'go to bar'],
+  ['تێمپۆکەی', 'tempo'], ['تەمپۆکەی', 'tempo'], ['تەمپۆکە', 'tempo'], ['تەمپۆ', 'tempo'], ['تمپۆکەی', 'tempo'],
+  ['نەوەووشش', '96'],
+  ['گێڵنەشۆ دماوە', 'undo'], ['گێڵەوە دماوە', 'undo'], ['گێڵەوە', 'undo'], ['گێڵنەشۆ', 'undo'], ['بۆدماوە', 'undo'], ['بگەڕێنەوە', 'undo'],
+  ['دیسان وەشش کەرە', 'redo'], ['دیسان وەشش', 'redo'], ['دووبارە ئەنجام بدەوە', 'redo'], ['دووبارە کەرەوە', 'redo'],
+  ['سەیوش کەرە', 'save'], ['سەیش کەرە', 'save'], ['سەیڤ کەرە', 'save'], ['سەیڤ', 'save'], ['سیف کەرە', 'save'],
+  ['ئێکسپۆرت گێرە', 'export'], ['ئیکسپۆرت گێرە', 'export'], ['ئیکسپۆرت', 'export'], ['ئێکسپۆرت کەرە', 'export'], ['ئێکسپۆرت', 'export'], ['اکسپورت گیرە', 'export'],
+  ['بەرەش سەر', 'turn up'], ['بەرە سەر', 'turn up'], ['بەرزش کەرە', 'turn up'], ['بەرز کەرە', 'turn up'], ['فرە کەرە', 'turn up'],
+  ['بارەشەرە واری', 'turn down'], ['بارەرە واری', 'turn down'], ['بارەشەرە', 'turn down'], ['کەمش کەرە', 'turn down'], ['کەم کەرە', 'turn down'],
+  ['مییوتش کەرە', 'mute'], ['مییوت کەرە', 'mute'], ['میوتش کەرە', 'mute'], ['میوت کەرە', 'mute'], ['میوت', 'mute'], ['بێدەنگ کەرە', 'mute'], ['دەنگو', 'mute'],
+  ['میوتەکەش لابەرە', 'unmute'], ['میوتەکەی لابەرە', 'unmute'], ['میوتش لابەرە', 'unmute'], ['میوتەکە لابەرە', 'unmute'],
+  ['دەنگەکەی بارەوە', 'unmute'], ['دەنگەکەی بگەڕێنەوە', 'unmute'], ['دەنگەکەی گەڕێنەوە', 'unmute'], ['دەنگەکە بگەڕێنەوە', 'unmute'], ['دەنگەکە گەڕێنەوە', 'unmute'],
   ['سۆلۆش کەرە', 'solo'], ['سۆلۆ کەرە', 'solo'],
-  ['سۆلۆکە لابەرە', 'unsolo'], ['سۆلۆکە لەبار کەرە', 'unsolo'], ['سۆلۆ لابەرە', 'unsolo'],
-  ['وەست کەرە', 'center'], ['چەپ کەرە', 'left'], ['ڕاست کەرە', 'right'],
-  ['زیال کەرە', 'add'], ['زیاد کەرە', 'add'], ['زێاد کەرە', 'add'],
-  ['ئینسترۆمێنت', 'instrument track'], ['ئینسترومن', 'instrument track'], ['اینسترومنت', 'instrument track'], ['میدی', 'midi'],
-  ['حەزفش کەرە', 'delete'], ['حەزف کەرە', 'delete'], ['حسف کەرە', 'delete'], ['حذف کەرە', 'delete'], ['حەزف', 'delete'],
-  ['ئامادەش کەرە', 'arm'], ['ئامادە کەرە', 'arm'], ['امادە کەرە', 'arm'], ['ئامادە', 'arm'],
-  ['قەت کەرە', 'split'], ['بڕە', 'split'],
+  ['سۆلۆکەی لابەرە', 'unsolo'], ['سۆلۆکە لابەرە', 'unsolo'], ['سۆلۆکەی لەبار کەرە', 'unsolo'],
+  ['چپ', 'left'], ['چەپ', 'left'], ['راس', 'right'], ['ڕاس', 'right'], ['راست', 'right'], ['ڕاست', 'right'], ['وەسەت', 'center'], ['دلێڕاسە', 'center'], ['ناوەڕاست', 'center'],
+  ['نەرە پەی چەپی', 'left'], ['نەرە پەی چپی', 'left'], ['نەرە پەی راسی', 'right'], ['نەرە پەی ڕاسی', 'right'], ['نەرە پەی وەسەتی', 'center'],
+  ['ریوربەکەی', 'reverb'], ['ڕیڤێربەکەی', 'reverb'], ['ڕیڤێربەکە', 'reverb'], ['ریڤێربەکە', 'reverb'], ['ریوربو', 'reverb'],
+  ['ئیزافە کەرە', 'add'], ['ئیزافه کەرە', 'add'], ['زیاو کەرە', 'add'], ['زیال کەرە', 'add'], ['زیاد کەرە', 'add'],
+  ['یوتەر', '1'], ['ترسکیە سەوتی', 'audio track'], ['ترسکیە ئێنسترومنت', 'instrument track'], ['ترسکیە', 'track'],
+  ['ئێنسترومنت', 'instrument track'], ['ئینسترۆمێنت', 'instrument track'], ['ئینسترومن', 'instrument track'], ['اینسترومنت', 'instrument track'],
+  ['ترژکێ', 'track'], ['ترژک', 'track'], ['تراکیە', 'track'], ['تراکێ', 'track'], ['تراک', 'track'], ['میدی', 'midi'],
+  ['ئاتراکیە', 'track'], ['ئەو تراکیە', 'track'],
+  ['حەزف کەرە', 'delete'], ['حەزفش کەرە', 'delete'], ['حەزف', 'delete'], ['حذف کەرە', 'delete'], ['لابەرە', 'remove'], ['لەبارە', 'remove'],
+  ['ئامادەش کەرە پەی رکۆردی', 'arm'], ['ئامادەش کەرە', 'arm'], ['ئامادە کەرە', 'arm'], ['ئامادە', 'arm'],
+  ['بۆڕشش بە', 'split'], ['بڕەش', 'split'], ['بڕش بە', 'split'], ['قەت کەرە', 'split'], ['بڕە', 'split'],
+  ['چاکلیپیە ئیزافە کەرەر', 'duplicate clip'], ['چاکلیپیە ئیزافە کەرە', 'duplicate clip'], ['کلیپیە ئیزافە کەرەر', 'duplicate clip'], ['کلیپیە ئیزافە کەرە', 'duplicate clip'], ['کلیپیە وەش کەرە', 'duplicate clip'], ['کلیپیەی ئیزافە کەرە', 'duplicate clip'], ['چن دانێ چا', ''],
+  ['زیاو کەرەوە', 'add'], ['کەم کەرەوە', 'turn down'], ['بەرز کەرەوە', 'turn up'], ['حذف بکە', 'delete'], ['تکثیر بکە', 'duplicate'],
+  ['کلیپەکەی لابەرە', 'delete clip'], ['کلیپەکەی', 'clip'], ['کلیپیە', 'clip'], ['کلیپەکە', 'clip'], ['کلیپ', 'clip'],
   ['دووبارە کەرە', 'duplicate'], ['تکثیر کەرە', 'duplicate'],
-  ['کوانتایزیش کەرە', 'quantize'], ['کوانتایز کەرە', 'quantize'],
-  ['گەورەش کەرە', 'zoom in'], ['گەورەتر کەرە', 'zoom in'], ['گەورە کەرە', 'zoom in'],
-  ['بچووکیش کەرە', 'zoom out'], ['بچووکە کەرە', 'zoom out'], ['بچووک کەرە', 'zoom out'],
-  ['میکسەرەکە', 'mixer'], ['میکسەر', 'mixer'],
-  ['تایملاینەکە', 'arrange'], ['لاینەکان', 'lanes'], ['لاینەکە', 'lanes'],
-  ['ڕیڤێربەکە', 'reverb'], ['ریڤێربەکە', 'reverb'],
-  ['کلیپەکە', 'clip'],
+  ['کوانتایزش کەرە', 'quantize'], ['کوانتایزیش کەرە', 'quantize'], ['کوانتایز کەرە', 'quantize'],
+  ['گەورەش کەرەوە', 'zoom in'], ['گەورە کەرە', 'zoom in'], ['گۆلانەش کەرەوە', 'zoom out'], ['گۆلانە کەرە', 'zoom out'], ['بچووک کەرە', 'zoom out'],
+  ['میکسرەکەی باز کەرە', 'mixer'], ['میکسرەکەی کەرەوە', 'mixer'], ['میکسرەکەی', 'mixer'], ['میکسەرەکەی', 'mixer'], ['میکسەرەکە', 'mixer'], ['میکسەر', 'mixer'], ['میکسر', 'mixer'],
+  ['تایم لاینەکەی', 'arrange'], ['تایم لانەکەی', 'arrange'], ['تایم لاین', 'arrange'], ['تایم لان', 'arrange'], ['تایلاینەکە', 'arrange'], ['تایملاینەکە', 'arrange'],
+  ['لاینەکا', 'lanes'], ['لاینەکان', 'lanes'], ['لاینەکە', 'lanes'],
+  ['باز کەرە', 'open'], ['بازکەرە', 'open'], ['بازکەرەوە', 'open'],
+  ['حەسف کەرە', 'delete'], ['حسف کەرە', 'delete'],
   // ── Persian verb forms (English terms stay English) ───────────────────
   ['ببر بالا', 'turn up'], ['بیار بالا', 'turn up'], ['بالا ببر', 'turn up'], ['بالا ببرە', 'turn up'],
   ['ببر پایین', 'turn down'], ['بیار پایین', 'turn down'], ['پایین بیار', 'turn down'], ['پایین بکە', 'turn down'],
@@ -235,7 +244,7 @@ function stemKurdishToken(token, single) {
 
 /** Drops filler words so "save بکە" becomes "save" and anchored commands still match. */
 function stripFillers(text) {
-  const fillers = new Set(['بکە', 'بکەن', 'بکەوە', 'بکەرەوە', 'کەرە', 'کەرەوە', 'بکەرە', 'کەن', 'please', 'لطفا', 'ئێستا', 'ئە']);
+  const fillers = new Set(['بکە', 'بکەن', 'بکەوە', 'بکەرەوە', 'کەرە', 'کەرەوە', 'بکەرە', 'کەن', 'بە', 'پەی', 'دانێ', 'دانە', 'دماتەر', 'ی', 'please', 'لطفا', 'ئێستا', 'ئە']);
   return text.split(' ').filter((token) => token && !fillers.has(token)).join(' ').trim();
 }
 
@@ -245,7 +254,9 @@ export function readNumber(text) {
   if (digit) return { value: Number(digit[0]), index: digit.index, length: digit[0].length };
   const tokens = text.split(' ');
   for (let i = 0; i < tokens.length; i++) {
-    const word = tokens[i];
+    const raw = tokens[i];
+    const trimmed = raw.replace(/[یێ]$/, '');
+    const word = (raw in NUMBER_WORDS) ? raw : (trimmed in NUMBER_WORDS ? trimmed : raw);
     if (!(word in NUMBER_WORDS)) continue;
     let value = NUMBER_WORDS[word];
     // "one hundred twenty" / "صد و بیست" → combine up to two following tokens
@@ -266,9 +277,9 @@ export function readNumber(text) {
 // English track names stay as they are; these are only the ways the same English
 // words are typed in Persian script, so "درامز" finds a track called "Drums".
 const TRACK_ALIASES = [
-  ['drum', ['درام', 'درامز', 'درامها', 'کیک', 'kick', 'snare']],
-  ['bass', ['باس', 'بیس']],
-  ['vocal', ['وکال', 'وکالز', 'خواننده', 'آواز']],
+  ['drum', ['درام', 'درامز', 'درامە', 'دەرام', 'درامها', 'کیک', 'kick', 'snare']],
+  ['bass', ['باس', 'بیس', 'بەیس', 'بێس']],
+  ['vocal', ['وکال', 'وکاڵ', 'ڤۆکال', 'ڤۆکاڵ', 'وکالز', 'خواننده', 'آواز']],
   ['pad', ['پد']],
   ['guitar', ['گیتار']],
   ['piano', ['پیانو']],
@@ -598,7 +609,7 @@ export function runVoiceCommand(rawText, ctx) {
     actions.commitParameter(store, track.id, 'volume', value);
     return say(`${track.name} at ${value.toFixed(1)} dB.`, `${track.name} روی ${value.toFixed(1)} دسی‌بل.`, `${track.name} بوو بە ${value.toFixed(1)} dB.`);
   }
-  if (/set (the )?(volume|level)|volume (to )?|ولوم|منفی.*(db|decibel|دیسیبل|دیسێبل|دیسێبڵ|دسیبل)/.test(text)) {
+  if (/set (the )?(volume|level)|volume (to )?|ولوم|منفی.*(db|decibel|دیسیبل|دیسێبل|دیسێبڵ|دیسیبڵ|دسیبل|دسیبڵ)/.test(text) || ((/منفی|مەنفی|minus/.test(text)) && readNumber(text))) {
     const track = matchTrack(store, text);
     const number = readNumber(text);
     if (!track || !number) return fail('Say something like "volume of bass to -6 dB".', 'مثلاً بگو «ولوم باس رو منفی ۶ دسی‌بل کن».');
@@ -651,8 +662,12 @@ export function runVoiceCommand(rawText, ctx) {
 }
 
 function readDelta(text) {
-  const db = text.match(/(\d+(?:\.\d+)?)\s*(db|decibels?|دس[یي]\s*ب[یي]ل|دیسیبل|دیسێبل|دیسێبڵ|دیسیبڵ|دسیبل)/i);
+  const db = text.match(/(\d+(?:\.\d+)?)\s*(db|decibels?|دس[یي]\s*ب[یي]ل|دیسیبل|دیسێبل|دیسێبڵ|دیسیبڵ|دسیبل|دسیبڵ)/i);
   if (db) return Math.min(24, Math.max(0.5, Number(db[1])));
+  if (/(db|decibels?|دیسیبل|دیسێبل|دیسێبڵ|دیسیبڵ|دسیبل|دسیبڵ)/i.test(text)) {
+    const number = readNumber(text);
+    if (number) return Math.min(24, Math.max(0.5, Math.abs(number.value)));
+  }
   const percent = text.match(/(\d+)\s*(%|percent|درصد)/);
   if (percent) return Math.min(24, Number(percent[1]) * 0.1);
   if (/a little|a bit|slightly|کمی|یه کم|یکم|کم/.test(text)) return 2;
