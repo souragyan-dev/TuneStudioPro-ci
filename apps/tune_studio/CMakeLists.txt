@@ -62,6 +62,8 @@ endif()
 add_custom_command(TARGET TuneStudioPro POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:TuneStudioPro>/ui"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:TuneStudioPro>/assets"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${CMAKE_SOURCE_DIR}/index.html" "$<TARGET_FILE_DIR:TuneStudioPro>/index.html"
 )

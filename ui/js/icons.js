@@ -423,6 +423,25 @@ export const TRACK_ICONS = [
 
 export const TRACK_ICON_MAP = new Map(TRACK_ICONS.map((icon) => [icon.id, icon]));
 
+// Rendered 3D icons (MIT-licensed Microsoft Fluent Emoji 3D set, see docs/09)
+// for the instrument types that have a real 3D asset; the rest use the shaded
+// vector artwork above on the same dark glass tile.
+const ICON_IMAGES = {
+  drums: 'assets/icons3d/drums.png',
+  percussion: 'assets/icons3d/percussion.png',
+  guitar: 'assets/icons3d/guitar.png',
+  'guitar-acoustic': 'assets/icons3d/guitar-acoustic.png',
+  piano: 'assets/icons3d/piano.png',
+  synth: 'assets/icons3d/synth.png',
+  violin: 'assets/icons3d/violin.png',
+  brass: 'assets/icons3d/brass.png',
+  sax: 'assets/icons3d/sax.png',
+  vocal: 'assets/icons3d/vocal.png',
+  audio: 'assets/icons3d/audio.png',
+  midi: 'assets/icons3d/midi.png',
+  fx: 'assets/icons3d/fx.png',
+};
+
 let tileUid = 0;
 
 export function hexToRgb(hex) {
@@ -500,27 +519,21 @@ export function inferTrackIcon(track) {
 export function createTrackIcon(iconId, color = '#c98a4b', size = 24) {
   ensureDefs();
   const icon = TRACK_ICON_MAP.get(iconId) || TRACK_ICON_MAP.get('audio');
+  const source = ICON_IMAGES[icon.id] || null;
   const tile = el('span', {
-    class: 'ticon',
+    class: `ticon${source ? ' ticon-3d' : ' ticon-vector'}`,
     title: icon.label,
-    style: { width: `${size}px`, height: `${size}px` },
+    style: {
+      width: `${size}px`,
+      height: `${size}px`,
+      background: `radial-gradient(130% 110% at 30% 0%, ${hexToRgba(color, 0.55)} 0%, rgba(21, 23, 28, 0.95) 58%, #0a0c0f 100%)`,
+      borderColor: hexToRgba(color, 0.6),
+    },
   });
-  tileUid += 1;
-  const gid = `ticon-g${tileUid}`;
-  const top = shade(color, 0.22);
-  const bottom = shade(color, -0.66);
-  tile.innerHTML = `<svg viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">
-    <defs>
-      <linearGradient id="${gid}" x1="0" y1="0" x2="0.25" y2="1">
-        <stop offset="0" stop-color="${top}"/>
-        <stop offset="0.5" stop-color="${shade(color, -0.28)}"/>
-        <stop offset="1" stop-color="${bottom}"/>
-      </linearGradient>
-    </defs>
-    <rect x="0.9" y="0.9" width="46.2" height="46.2" rx="12.4" fill="url(#${gid})" stroke="rgba(0,0,0,0.62)" stroke-width="1.6"/>
-    <path d="M3 22C3 11.5 11.5 3 22 3h4c10.5 0 19 8.5 19 19-6-6.4-13.6-9.6-22.4-9.6S9 15.6 3 22z" fill="#ffffff" opacity="0.16"/>
-    <rect x="2.4" y="2.4" width="43.2" height="43.2" rx="11" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
-    <g filter="url(#t-sh)">${icon.art}</g>
-  </svg>`;
+  if (source) {
+    tile.innerHTML = `<img src="${source}" alt="" draggable="false">`;
+  } else {
+    tile.innerHTML = `<svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true"><g filter="url(#t-sh)">${icon.art}</g></svg>`;
+  }
   return tile;
 }
