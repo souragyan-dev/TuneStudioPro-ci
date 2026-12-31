@@ -4,6 +4,9 @@
 import { el, makeKnob, makeFader, Meter, clamp, fmtDb, fmtPan } from '../controls.js';
 import * as actions from '../actions.js';
 import { TICKS_PER_QUARTER } from '../store.js';
+import { createTrackIcon, inferTrackIcon, hexToRgba } from '../icons.js';
+import { openTrackStyleMenu } from './trackstyle.js';
+import { getPref } from '../prefs.js';
 
 export function createMixerUI({ store, engine, app }) {
   const root = document.getElementById('mixer');
@@ -84,15 +87,19 @@ export function createMixerUI({ store, engine, app }) {
       onchange: (e) => actions.setSend(store, track.id, 'reverb', Number(e.target.value)),
     });
 
+    const stripeBtn = el('button', {
+      class: 'strip-stripe-btn', title: 'Track color & icon',
+      onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: stripeBtn, focus: 'color' }); },
+    }, el('span', { class: 'strip-stripe', style: { background: track.color } }));
     const strip = el('div', {
-      class: `strip console${store.selection.trackId === track.id ? ' selected' : ''}`,
+      class: `strip console${store.selection.trackId === track.id ? ' selected' : ''}${getPref('colorizeStrips') ? ' colorized' : ''}`,
       dataset: { trackId: track.id },
-      style: { '--strip-color': track.color },
+      style: { '--strip-color': track.color, '--strip-tint': hexToRgba(track.color, 0.26) },
     },
-    el('div', { class: 'strip-stripe' }),
+    stripeBtn,
     el('div', { class: 'strip-head', onclick: () => store.selectTrack(track.id) },
-      el('span', { class: 'strip-num' }, String(index + 1)),
-      el('div', { class: 'strip-name', title: track.name }, track.name),
+      createTrackIcon(track.icon || inferTrackIcon(track), track.color, 24),
+      el('div', { class: 'strip-name', title: `${index + 1} · ${track.name}` }, track.name),
     ),
     el('div', { class: 'strip-pan' },
       el('div', { class: 'knob-ring' }, panKnob.root),
@@ -206,6 +213,7 @@ export function createMixerUI({ store, engine, app }) {
   }
 
   store.on('project', render);
+  store.on('pref', render);
   store.on('selection', () => {
     for (const s of strips) s.strip.classList.toggle('selected', s.trackId === store.selection.trackId);
   });

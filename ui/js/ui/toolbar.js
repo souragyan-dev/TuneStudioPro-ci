@@ -14,6 +14,7 @@ const ICONS = {
   home: 'M6 6h2v12H6zm3.5 6L18 18V6z',
   undo: 'M12 5V1L7 6l5 5V7a6 6 0 11-6 6H4a8 8 0 108-8z',
   redo: 'M12 5V1l5 5-5 5V7a6 6 0 106 6h2a8 8 0 10-8-8z',
+  mic: 'M12 14a3 3 0 003-3V6a3 3 0 00-6 0v5a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V20h2v-2.08A7 7 0 0019 11h-2z',
 };
 
 function icon(kind) {
@@ -34,7 +35,7 @@ export function createToolbar({ store, engine, app }) {
   const btnStop = el('button', { class: 'tb-btn', title: 'Stop', onclick: () => app.stop() }, icon('stop'));
   const btnRec = el('button', { class: 'tb-btn rec', title: 'Record (R)', onclick: () => app.toggleRecord() }, icon('record'));
   const btnLoop = el('button', { class: 'tb-btn sm loop', title: 'Loop (L)', onclick: () => setLoop(store, { enabled: !store.project.loop.enabled }) }, icon('loop'));
-  const btnVoice = el('button', { class: 'tb-btn sm', title: 'Voice & command palette (Ctrl+Cmd+K)', onclick: () => app.openVoice() }, '🎤');
+  const btnVoice = el('button', { class: 'tb-btn sm', title: 'Voice & command palette (Ctrl+Cmd+K)', onclick: () => app.openVoice() }, icon('mic'));
 
   const posMainCap = el('div', { class: 'cap' }, 'BAR');
   const posMainVal = el('div', { class: 'val' }, '001.1.00');

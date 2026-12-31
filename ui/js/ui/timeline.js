@@ -7,6 +7,8 @@ import {
   barTicks, projectEndTicks, TICKS_PER_QUARTER, ticksToSamples, formatBars,
 } from '../store.js';
 import { mediaRegistry } from '../media.js';
+import { createTrackIcon, inferTrackIcon, shade, hexToRgba } from '../icons.js';
+import { openTrackStyleMenu } from './trackstyle.js';
 import {
   addClipFromMedia, addTrack, updateTrack, deleteTrack, splitAtPlayhead, deleteSelectedClips,
 } from '../actions.js';
@@ -19,7 +21,7 @@ function rowHeight() {
   return rowHeightCache;
 }
 
-function drawClipWave(canvas, entry, clip, project, widthPx, heightPx) {
+function drawClipWave(canvas, entry, clip, project, widthPx, heightPx, color = null) {
   if (!canvas || !entry) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cssW = Math.max(8, Math.round(widthPx));
@@ -38,7 +40,7 @@ function drawClipWave(canvas, entry, clip, project, widthPx, heightPx) {
   const buckets = data.length / 2;
   const mid = canvas.height / 2;
 
-  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.fillStyle = color ? hexToRgba(shade(color, 0.62), 0.92) : 'rgba(255,255,255,0.82)';
   for (let x = 0; x < canvas.width; x++) {
     const srcSample = offsetSamples + (x / canvas.width) * lengthSamples;
     const bucket = Math.floor(srcSample / framesPerBucket);
@@ -108,14 +110,23 @@ export function createTimeline({ store, engine, app }) {
         ['S', 'solo', track.solo, () => updateTrack(store, track.id, { solo: !track.solo }, track.solo ? 'Unsolo' : 'Solo')],
         ['●', 'rec', track.armed, () => updateTrack(store, track.id, { armed: !track.armed }, 'Arm track')],
       ];
+      const colorBtn = el('button', {
+        class: 'th-color', title: 'Track color — click to choose', style: { background: track.color },
+        onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: colorBtn, focus: 'color' }); },
+      });
+      const iconBtn = el('button', {
+        class: 'th-icon', title: 'Track icon — click to choose',
+        onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: iconBtn, focus: 'icon' }); },
+      }, createTrackIcon(track.icon || inferTrackIcon(track), track.color, 24));
       const head = el('div', {
         class: `track-head${selected ? ' selected' : ''}`,
         dataset: { trackId: track.id },
         onclick: () => store.selectTrack(track.id),
       },
-      el('div', { class: 'th-color', style: { background: track.color } }),
+      colorBtn,
       el('div', { class: 'th-top' },
         el('span', { class: 'th-index' }, String(index + 1)),
+        iconBtn,
         el('span', {
           class: 'th-name', title: `${track.name} — ${fmtDb(track.volumeDb)} dB, pan ${fmtPan(track.pan)}`,
           ondblclick: (e) => {
@@ -206,7 +217,7 @@ export function createTimeline({ store, engine, app }) {
     });
     const entry = mediaRegistry.get(clip.source);
     const canvas = el('canvas');
-    drawClipWave(canvas, entry, clip, project, width, height);
+    drawClipWave(canvas, entry, clip, project, width, height, track.color);
     node.append(canvas, el('div', { class: 'clip-name' }, clip.name));
 
     const gainTop = clamp(height * (1 - Math.min(1, (clip.gain ?? 1) / 2)), 2, height - 2);

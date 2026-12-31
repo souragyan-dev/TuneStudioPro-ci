@@ -7,8 +7,10 @@ export const TICKS_PER_QUARTER = 960;
 export const SCHEMA_VERSION = 1;
 
 export const TRACK_COLORS = [
-  '#c98a4b', '#6fa8c9', '#8fbf7a', '#c9695f',
-  '#a48ad1', '#d0b45e', '#5fb3a5', '#c47fa8',
+  // Fender Studio Pro-style palette: warm console tones first, then cool and neutral
+  '#c98a4b', '#d6a24a', '#b98b5e', '#8c5a3c', '#6fa8c9', '#4a95c9', '#56b3c9', '#5fb3a5',
+  '#4f9d6e', '#8fbf7a', '#b3c25a', '#d0b45e', '#c9695f', '#d65a5a', '#b04a6e', '#c47fa8',
+  '#a48ad1', '#7f6ed6', '#5a78c9', '#9aa3ad', '#7b8794', '#5d6773', '#a89f8c', '#e0d8c6',
 ];
 
 let idCounter = 0;
@@ -52,6 +54,7 @@ export function createTrack(index = 0, name = null) {
     name: name || `Track ${index + 1}`,
     kind: 'audio',
     color: TRACK_COLORS[index % TRACK_COLORS.length],
+    icon: null,
     volumeDb: 0,
     pan: 0,
     mute: false,

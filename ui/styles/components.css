@@ -949,3 +949,79 @@
   .mixer-view .strip-head { padding: 4px 2px; margin: 4px 3px 2px; }
   .mixer-view .strip-name { font-size: 9.5px; }
 }
+
+
+/* ══ track icons · colour strip · style menu (Fender Studio Pro-style) ═════ */
+.ticon { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 6px; }
+.ticon svg { display: block; }
+.track-head .th-icon {
+  background: none; border: none; padding: 0; margin: 0; flex: none;
+  display: inline-flex; cursor: pointer; border-radius: 6px;
+}
+.track-head .th-icon:hover .ticon { filter: brightness(1.14); }
+.track-head .th-color {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 5px; border: none; padding: 0;
+  cursor: pointer; border-radius: 2px 0 0 2px;
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.42);
+}
+.track-head .th-color:hover { filter: brightness(1.25); }
+
+.mixer-view .strip-head { flex-direction: column; gap: 4px; padding: 5px 4px 4px; }
+.mixer-view .strip-head .ticon { border-radius: 5px; }
+.mixer-view .strip-stripe-btn { display: block; width: 100%; padding: 0; margin: 0; border: none; background: none; cursor: pointer; }
+.mixer-view .strip-stripe-btn:hover .strip-stripe { filter: brightness(1.22); }
+.mixer-view .strip.colorized {
+  background: linear-gradient(180deg, var(--strip-tint, rgba(227, 164, 85, 0.25)) 0%, #17191e 48%, #111317 100%);
+}
+.mixer-view .strip.colorized .strip-head {
+  background: linear-gradient(180deg, var(--strip-tint, rgba(227, 164, 85, 0.25)), rgba(0, 0, 0, 0.4));
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.style-popover {
+  position: fixed; z-index: 120; width: 276px; padding: 10px; border-radius: 12px;
+  background: linear-gradient(180deg, #1d2025, #121418);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--text); font-size: 11px;
+}
+.sp-head {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber);
+}
+.sp-head .sp-spacer { flex: 1; }
+.sp-close { background: none; border: none; color: var(--text-dim); font-size: 12px; cursor: pointer; padding: 2px 4px; }
+.sp-label { margin: 6px 0; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); }
+.sp-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.sp-swatch {
+  width: 100%; aspect-ratio: 1; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+.sp-swatch.active { outline: 2px solid var(--amber-hi); outline-offset: 1px; }
+.sp-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.sp-tab {
+  flex: 1; height: 24px; border-radius: 5px; border: 1px solid var(--line);
+  background: #14161a; color: var(--text-dim); font-size: 10px; cursor: pointer;
+}
+.sp-tab.active {
+  background: linear-gradient(180deg, var(--amber-hi), var(--amber)); color: #1a1206;
+  border-color: var(--amber-hi); font-weight: 600;
+}
+.sp-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: none; overflow: visible; padding: 2px; }
+.sp-icon-btn {
+  display: flex; justify-content: center; padding: 5px 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.24); border: 1px solid #232830; border-radius: 8px;
+}
+.sp-icon-btn:hover { border-color: #3a4049; }
+.sp-icon-btn.active { border-color: var(--amber); box-shadow: 0 0 0 1px rgba(227, 164, 85, 0.45); }
+.sp-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+.sp-toggle input { accent-color: var(--amber); }
+
+@media (max-width: 860px) {
+  .mixer-view .strip-head { padding: 4px 2px 3px; gap: 3px; }
+  .mixer-view .strip-head .ticon { width: 22px !important; height: 22px !important; }
+  .mixer-view .strip-name { font-size: 9.5px; }
+  .track-head .th-top { gap: 4px; }
+  .style-popover { width: 252px; }
+}
