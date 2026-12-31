@@ -66,9 +66,14 @@ export function createToolbar({ store, engine, app }) {
   const sigCell = el('div', { class: 'display-cell hide-narrow' }, el('div', { class: 'cap' }, 'Signature'),
     el('div', { class: 'val', style: { display: 'flex', gap: '2px', fontSize: '13px' } }, sigNum, el('span', { style: { color: '#6c6046' } }, '/'), sigDen));
 
-  const viewArrange = el('button', { class: 'seg-btn active', onclick: () => app.setView('arrange') }, 'Arrange');
-  const viewMix = el('button', { class: 'seg-btn', onclick: () => app.setView('mix') }, 'Mix');
-  const viewSwitch = el('div', { class: 'seg' }, viewArrange, viewMix);
+  const WORKSPACES = [['arrange', 'Arrange'], ['mix', 'Mix'], ['master', 'Master'], ['analysis', 'Analysis'], ['routing', 'Routing']];
+  const viewButtons = new Map();
+  const viewSwitch = el('div', { class: 'seg ws-seg' });
+  for (const [id, label] of WORKSPACES) {
+    const btn = el('button', { class: 'seg-btn', title: `${label} workspace`, onclick: () => app.setView(id) }, label);
+    viewButtons.set(id, btn);
+    viewSwitch.append(btn);
+  }
 
   const btnBrowser = el('button', { class: 'btn sm', title: 'Browser panel', onclick: () => app.togglePanel('browser') }, 'Browser');
   const btnInspector = el('button', { class: 'btn sm', title: 'Inspector panel', onclick: () => app.togglePanel('inspector') }, 'Inspector');
@@ -109,8 +114,9 @@ export function createToolbar({ store, engine, app }) {
     sigNum.value = String(p.tempo.timeNumerator);
     sigDen.value = String(p.tempo.timeDenominator);
     btnLoop.classList.toggle('active', !!p.loop.enabled);
-    viewArrange.classList.toggle('active', store.view === 'arrange');
-    viewMix.classList.toggle('active', store.view === 'mix');
+    viewButtons.get('arrange')?.classList.toggle('active', store.view === 'arrange');
+    viewButtons.get('mix')?.classList.toggle('active', store.view === 'mix');
+    for (const [id, btn] of viewButtons) btn.classList.toggle('active', store.view === id);
     btnBrowser.classList.toggle('active', store.panels.browser);
     btnInspector.classList.toggle('active', store.panels.inspector);
     btnUndo.classList.toggle('active', store.undoTree.canUndo());

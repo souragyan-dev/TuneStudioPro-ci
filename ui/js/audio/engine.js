@@ -49,6 +49,18 @@ export class AudioEngine {
       outputChannelCount: [2],
     });
     this.node.connect(this.ctx.destination);
+    try {
+      this.splitter = this.ctx.createChannelSplitter(2);
+      this.analyserL = this.ctx.createAnalyser();
+      this.analyserR = this.ctx.createAnalyser();
+      this.analyserL.fftSize = 2048;
+      this.analyserR.fftSize = 2048;
+      this.analyserL.smoothingTimeConstant = 0.8;
+      this.analyserR.smoothingTimeConstant = 0.8;
+      this.node.connect(this.splitter);
+      this.splitter.connect(this.analyserL, 0);
+      this.splitter.connect(this.analyserR, 1);
+    } catch (error) { /* analysis taps are optional */ }
     this.node.port.onmessage = (event) => this.onMessage(event.data);
     this.ready = true;
     this.pushProject();

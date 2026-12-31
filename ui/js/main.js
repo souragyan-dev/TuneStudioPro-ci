@@ -28,6 +28,9 @@ import { createVoiceUI } from './ui/voice.js';
 import { showHistoryDialog } from './ui/undopanel.js';
 import { createMcuBridge, isMcuDevice } from './mcu.js';
 import { createVideoPanel } from './post.js';
+import { createMasteringView } from './ui/mastering.js';
+import { createAnalysisView } from './ui/analysisview.js';
+import { createRoutingView } from './ui/routing.js';
 import * as actions from './actions.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,6 +48,9 @@ const engine = hostBridge ? new NativeEngine(store, hostBridge) : new AudioEngin
 const mainEl = document.querySelector('.main');
 const arrangeEl = document.getElementById('arrange');
 const mixerEl = document.getElementById('mixer');
+const masteringEl = document.getElementById('mastering');
+const analysisEl = document.getElementById('analysis');
+const routingEl = document.getElementById('routing');
 const statusEl = document.getElementById('statusbar');
 
 let toolbar = null;
@@ -53,6 +59,9 @@ let editorUI = null;
 let browserUI = null;
 let inspectorUI = null;
 let mixerUI = null;
+let masteringUI = null;
+let analysisUI = null;
+let routingUI = null;
 let voiceUI = null;
 
 // ── panels and view ──────────────────────────────────────────────────────
@@ -61,11 +70,14 @@ function applyPanels() {
   mainEl.classList.toggle('no-inspector', !store.panels.inspector);
 }
 
+const VIEW_ELEMENTS = { arrange: arrangeEl, mix: mixerEl, master: masteringEl, analysis: analysisEl, routing: routingEl };
+
 function setView(view) {
-  store.view = view;
-  const isMix = view === 'mix';
-  arrangeEl.hidden = isMix;
-  mixerEl.hidden = !isMix;
+  const target = VIEW_ELEMENTS[view] ? view : 'arrange';
+  store.view = target;
+  for (const [id, node] of Object.entries(VIEW_ELEMENTS)) {
+    if (node) node.hidden = id !== target;
+  }
   store.emit('view');
 }
 
@@ -543,6 +555,9 @@ async function main() {
   browserUI = createBrowser({ store, engine, app });
   inspectorUI = createInspector({ store, engine, app });
   mixerUI = createMixerUI({ store, engine });
+  masteringUI = createMasteringView({ store, engine, app });
+  analysisUI = createAnalysisView({ store, engine, app });
+  routingUI = createRoutingView({ store, engine, app });
   createKeys({ store, app });
   installNoteCapture();
   voiceUI = createVoiceUI({ store, engine, app });
@@ -556,6 +571,8 @@ async function main() {
     toolbar?.tick(now);
     timeline?.tick(now);
     if (store.view === 'mix') mixerUI?.tick(now);
+    if (store.view === 'master') masteringUI?.tick(now);
+    if (store.view === 'analysis') analysisUI?.tick(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

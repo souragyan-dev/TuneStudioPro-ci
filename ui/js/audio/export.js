@@ -59,8 +59,9 @@ export async function renderMix(project, options = {}) {
 
   let channels = [left, right];
   const truePeakDb = report ? 20 * Math.log10(Math.max(truePeak.consumeMax(), 1e-9)) : null;
+  const ceilingDb = Number.isFinite(project.master?.ceilingDb) ? project.master.ceilingDb : -0.3;
   if (project.master?.limiter) {
-    channels = limitChannels(channels, -0.3);
+    channels = limitChannels(channels, ceilingDb);
   }
 
   return {
@@ -68,7 +69,7 @@ export async function renderMix(project, options = {}) {
     sampleRate: sr,
     seconds: total / sr,
     lufsI: report ? lufs.integrated() : null,
-    truePeakDb: report && project.master?.limiter ? Math.min(truePeakDb, -0.3) : truePeakDb,
+    truePeakDb: report && project.master?.limiter ? Math.min(truePeakDb, ceilingDb) : truePeakDb,
   };
 }
 
