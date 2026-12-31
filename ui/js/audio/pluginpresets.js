@@ -95,6 +95,41 @@ export const FACTORY_PRESETS = {
     { name: 'Drip Tank', params: { decay: 0.75, tone: 0.35, mix: 0.4 } },
     { name: 'Bright Spring', params: { decay: 0.5, tone: 0.85, mix: 0.2 } },
   ],
+  compo: [
+    { name: 'Vocal Leveling', params: { thresholdDb: -20, ratio: 3, makeupDb: 3, attackMs: 15 } },
+    { name: 'Bass Opto', params: { thresholdDb: -16, ratio: 4, makeupDb: 2, attackMs: 10 } },
+    { name: 'Gentle Glue', params: { thresholdDb: -12, ratio: 2, makeupDb: 1, attackMs: 30 } },
+  ],
+  compf: [
+    { name: 'Drum Smash', params: { thresholdDb: -24, ratio: 8, makeupDb: 4, attackMs: 0.5 } },
+    { name: 'Parallel Crush', params: { thresholdDb: -30, ratio: 12, makeupDb: 6, attackMs: 0.2 } },
+    { name: 'Bass Snappy', params: { thresholdDb: -18, ratio: 5, makeupDb: 2, attackMs: 2 } },
+  ],
+  eqa: [
+    { name: 'Warm Vocal', params: { lowDb: 2, midDb: -1, highDb: 1.5, drive: 0.25 } },
+    { name: 'Tube Bass', params: { lowDb: 3, midDb: -1.5, highDb: 0, drive: 0.4 } },
+    { name: 'Master Glue', params: { lowDb: 0.5, midDb: 0, highDb: 0.8, drive: 0.15 } },
+  ],
+  tapedelay: [
+    { name: 'Classic Tape', params: { timeMs: 350, feedback: 0.4, mix: 0.25, wow: 0.3 } },
+    { name: 'Dub Tape', params: { timeMs: 500, feedback: 0.65, mix: 0.4, wow: 0.6 } },
+    { name: 'Slapback Tape', params: { timeMs: 110, feedback: 0.2, mix: 0.22, wow: 0.15 } },
+  ],
+  bbdchorus: [
+    { name: 'Ensemble Pad', params: { rateHz: 0.6, depthMs: 3.5, mix: 0.5 } },
+    { name: '80s Guitar', params: { rateHz: 1.1, depthMs: 5, mix: 0.55 } },
+    { name: 'Subtle Thickener', params: { rateHz: 0.4, depthMs: 2, mix: 0.3 } },
+  ],
+  overdrive: [
+    { name: 'Warm Tube', params: { driveDb: 12, tone: 0.65, level: 0.7, mix: 1 } },
+    { name: 'Blues Crunch', params: { driveDb: 24, tone: 0.55, level: 0.65, mix: 1 } },
+    { name: 'Parallel Warmth', params: { driveDb: 18, tone: 0.5, level: 0.5, mix: 0.4 } },
+  ],
+  chroma: [
+    { name: 'Small Room', params: { size: 0.35, damp: 0.45, mix: 0.2, predelayMs: 8 } },
+    { name: 'Concert Hall', params: { size: 0.85, damp: 0.35, mix: 0.32, predelayMs: 35 } },
+    { name: 'Ambient Cloud', params: { size: 1, damp: 0.25, mix: 0.45, predelayMs: 60 } },
+  ],
 };
 
 function loadUser() {

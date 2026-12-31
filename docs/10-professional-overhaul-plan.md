@@ -177,3 +177,18 @@
 - **DSP حرفه‌ای‌تر (هر دو موتور)**: کمپرسور با **Knee نرم ۶dB** و پارامتر **Attack** (۰٫۱ تا ۱۰۰ms، پیش‌فرض ۱۰) در JS و C++؛ گیت با **Hold** (تا ۵۰۰ms، ضد چتر) در JS و C++؛ دیلی با **Tone** (فیلتر Lowpass در مسیر فیدبک) در JS و C++. نگاشت `params` در `Project.cpp` و `INSERT_PARAM_DEFS` به‌روز شد.
 - تست JS: کمپرسور بالای Knee دقیقاً ۰٫۱۰۵۷۳۷ (نظری ۰٫۱۰۵۷۳۷) ✓؛ درون Knee نرم دقیقاً ۰٫۰۶۶۲۷۷ (نظری ۰٫۰۶۶۲۷۷) ✓؛ Hold گیت در نمونهٔ ۷۰۰۰ خروجی باز ۰٫۰۰۷۰۷ در برابر ۰٫۰۰۰۷۱ بدون Hold ✓؛ هر ۲۰ پنجرهٔ پلاگین با گراف و تعداد نوب برابر تعریف‌ها باز شدند ✓؛ منوها هشت‌گانه در بالای صفحه ✓.
 - تست C++ جدید `realtime_mixer_compressor_knee_and_gate_hold` اضافه شد.
+
+
+### پلاگین‌های آنالوگ و دیجیتال به سبک Logic Pro
+- تحقیق روی فهرست پلاگین‌های Logic Pro (Compressor با مدل‌های Platinum Digital / Studio & Vintage VCA / FET / Opto، Channel EQ و Linear Phase EQ، Multipressor، DeEsser 2، Noise Gate، Space Designer/ChromaVerb، Delay Designer/Tape Delay/Stereo Delay، Chorus/Flanger/Phaser/Overdrive/Bitcrusher و…) و الگوگیری از همان دسته‌بندی.
+- **هفت پلاگین جدید با DSP واقعی در هر دو موتور JS و C++**:
+  - `compo` **Tune Opto Comp** (آنالوگ): Knee نرم ۶dB با Release وابسته به برنامه (۱۲۰ تا ۵۰۰ms) و اشباع لامپی خروجی `tanh(1.1·x)/1.1`.
+  - `compf` **Tune FET Comp** (آنالوگ): Attack بسیار سریع (۰٫۰۵ تا ۵۰ms)، Knee سخت ۳dB، Release ۸۰ms و اشباع تهاجمی `tanh(1.6·x)/1.6`.
+  - `eqa` **Tune Tube EQ** (آنالوگ): همان منحنی‌های RBJ اکولایزر دیجیتال به‌علاوهٔ درایو لامپی `tanh(k·x)/k` با k=۱+۲·drive.
+  - `tapedelay` **Tune Tape Delay** (آنالوگ): Wow (۰٫۵Hz) و Flutter (۶٫۳Hz) روی زمان دیلی با درون‌یابی خطی، افت HF (LP ۴٫۵kHz) و اشباع تیپ در حلقهٔ فیدبک.
+  - `bbdchorus` **Tune Analog Chorus** (آنالوگ): سه تپ مدوله (۸، ۱۱٫۵ و ۱۵ms با فازهای ۱۲۰°) روی بافر BBD، باند-لیمیت ۹۰Hz تا ۵٫۵kHz و اشباع ملایم.
+  - `overdrive` **Tune Tube Drive** (آنالوگ): کلیپ نرم نامتقارن لامپی (نیم‌سیکل منفی با منحنی متفاوت برای هارمونیک زوج)، Tone و Level.
+  - `chroma` **Tune Digital Reverb** (دیجیتال): FDN چهارخطی با Pre-delay (۰ تا ۲۰۰ms) و Damping/Saturation جدا از پلیت/اسپرینگ آنالوگ.
+- **دسته‌بندی آنالوگ / دیجیتال در رابط**: برچسب هر پلاگین در پنجره («Analog · …» یا «Digital · …»)، و منوی «＋ Add plugin…» در Inspector به‌جای ۲۰ دکمه، با دو گروه Analog emulations (۸ مورد) و Digital (۱۹ مورد) به سبک منوی پلاگین‌های Logic؛ هر پلاگین جدید نمایشگر زندهٔ مخصوص خودش را دارد و ۳ پریست کارخانه‌ای برای هر کدام اضافه شد.
+- تست JS: Opto ۰٫۱۰۴۷۹۳ (نظری ۰٫۱۰۴۷۹۳) ✓؛ FET ۰٫۱۰۳۷۶۵ (نظری ۰٫۱۰۳۷۶۵) ✓؛ Tube EQ تمیز ۰٫۳۵۲۷۱۶ و با درایو ۰٫۲۶۸۹۱۲ (نظری ۰٫۲۶۸۹۱۲) ✓؛ Tape Delay اکوی اول دقیق ۰٫۱۷۶۷۷۷ (با و بدون Wow) ✓؛ Tube Drive ۰٫۲۴۰۷۸۲ (نظری ۰٫۲۴۰۷۸۲) ✓؛ Digital Reverb کرانه‌دار (پیک ۰٫۱۲۴) و میرای مشخص (۱۲k→۰٫۱۰۲، ۲۴k→۰٫۰۵۰، ۴۰k→۰٫۰۲۴) ✓؛ Analog Chorus کرانه‌دار (پیک ۰٫۲۶۱، RMS ۰٫۱۰۹) ✓؛ منوی افزودن پلاگین با دو گروه ۸+۱۹ ✓.
+- تست C++ جدید `realtime_mixer_analog_plugins` (همان هفت بررسی + کرانه/میرایی ریورب و کورس) اضافه شد و در CI هر دو جاب core اجرا می‌شود.

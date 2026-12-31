@@ -334,6 +334,47 @@ PluginSlot slotFromJson (const Value& v)
             slot.param1 = readDouble (*params, "tone", slot.param1);
             slot.param2 = readDouble (*params, "mix", slot.param2);
         }
+        else if (slot.type == "compo" || slot.type == "compf")
+        {
+            slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
+            slot.param1 = readDouble (*params, "ratio", slot.param1);
+            slot.param2 = readDouble (*params, "makeupDb", slot.param2);
+            slot.param3 = readDouble (*params, "attackMs", slot.param3);
+        }
+        else if (slot.type == "eqa")
+        {
+            slot.param0 = readDouble (*params, "lowDb", slot.param0);
+            slot.param1 = readDouble (*params, "midDb", slot.param1);
+            slot.param2 = readDouble (*params, "highDb", slot.param2);
+            slot.param3 = readDouble (*params, "drive", slot.param3);
+        }
+        else if (slot.type == "tapedelay")
+        {
+            slot.param0 = readDouble (*params, "timeMs", slot.param0);
+            slot.param1 = readDouble (*params, "feedback", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+            slot.param3 = readDouble (*params, "wow", slot.param3);
+        }
+        else if (slot.type == "bbdchorus")
+        {
+            slot.param0 = readDouble (*params, "rateHz", slot.param0);
+            slot.param1 = readDouble (*params, "depthMs", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+        else if (slot.type == "overdrive")
+        {
+            slot.param0 = readDouble (*params, "driveDb", slot.param0);
+            slot.param1 = readDouble (*params, "tone", slot.param1);
+            slot.param2 = readDouble (*params, "level", slot.param2);
+            slot.param3 = readDouble (*params, "mix", slot.param3);
+        }
+        else if (slot.type == "chroma")
+        {
+            slot.param0 = readDouble (*params, "size", slot.param0);
+            slot.param1 = readDouble (*params, "damp", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+            slot.param3 = readDouble (*params, "predelayMs", slot.param3);
+        }
     }
     if (const auto* automation = v.find ("automation"); automation != nullptr && automation->isObject())
     {

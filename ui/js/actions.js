@@ -275,6 +275,13 @@ export function addInsert(store, trackId, type) {
     dyneq: { name: 'Tune Dynamic EQ', params: { freqHz: 2500, thresholdDb: -20, rangeDb: 8, q: 1.4 } },
     lineareq: { name: 'Tune Linear EQ', params: { lowDb: 0, midDb: 0, highDb: 0 } },
     spring: { name: 'Tune Spring', params: { decay: 0.5, tone: 0.5, mix: 0.25 } },
+    compo: { name: 'Tune Opto Comp', params: { thresholdDb: -18, ratio: 4, makeupDb: 2, attackMs: 10 } },
+    compf: { name: 'Tune FET Comp', params: { thresholdDb: -20, ratio: 6, makeupDb: 2, attackMs: 1 } },
+    eqa: { name: 'Tune Tube EQ', params: { lowDb: 0, midDb: 0, highDb: 0, drive: 0.2 } },
+    tapedelay: { name: 'Tune Tape Delay', params: { timeMs: 300, feedback: 0.4, mix: 0.25, wow: 0.3 } },
+    bbdchorus: { name: 'Tune Analog Chorus', params: { rateHz: 0.8, depthMs: 3, mix: 0.45 } },
+    overdrive: { name: 'Tune Tube Drive', params: { driveDb: 18, tone: 0.6, level: 0.7, mix: 1 } },
+    chroma: { name: 'Tune Digital Reverb', params: { size: 0.6, damp: 0.3, mix: 0.25, predelayMs: 20 } },
   };
   const preset = presets[type];
   if (!preset) return;

@@ -164,6 +164,9 @@ private:
         int springApLen[4] = { 0, 0, 0, 0 };
         int springApPosL[4] = { 0, 0, 0, 0 }, springApPosR[4] = { 0, 0, 0, 0 };
         double springLpL = 0.0, springLpR = 0.0;
+        std::vector<double> preDelayL, preDelayR;
+        int preDelayPos = 0;
+        double flutterPhase = 0.0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)

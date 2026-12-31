@@ -105,6 +105,47 @@ export const INSERT_PARAM_DEFS = {
     ['tone', 'Tone', 0, 1, 0.5, (v) => `${Math.round(v * 100)}%`],
     ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
   ],
+  compo: [
+    ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
+    ['ratio', 'Ratio', 1, 20, 4, (v) => `${v.toFixed(1)}:1`],
+    ['makeupDb', 'Makeup', 0, 24, 2, (v) => `+${v.toFixed(1)} dB`],
+    ['attackMs', 'Attack', 0.1, 100, 10, (v) => (v < 1 ? `${v.toFixed(2)} ms` : `${Math.round(v)} ms`)],
+  ],
+  compf: [
+    ['thresholdDb', 'Threshold', -50, 0, -20, (v) => `${fmtDb(v)} dB`],
+    ['ratio', 'Ratio', 1, 20, 6, (v) => `${v.toFixed(1)}:1`],
+    ['makeupDb', 'Makeup', 0, 24, 2, (v) => `+${v.toFixed(1)} dB`],
+    ['attackMs', 'Attack', 0.05, 50, 1, (v) => `${v.toFixed(2)} ms`],
+  ],
+  eqa: [
+    ['lowDb', 'Low 180 Hz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+    ['midDb', 'Mid 1 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+    ['highDb', 'High 6.5 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+    ['drive', 'Drive', 0, 1, 0.2, (v) => `${Math.round(v * 100)}%`],
+  ],
+  tapedelay: [
+    ['timeMs', 'Time', 1, 2000, 300, (v) => `${Math.round(v)} ms`],
+    ['feedback', 'Feedback', 0, 0.95, 0.4, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
+    ['wow', 'Wow & flutter', 0, 1, 0.3, (v) => `${Math.round(v * 100)}%`],
+  ],
+  bbdchorus: [
+    ['rateHz', 'Rate', 0.05, 6, 0.8, (v) => `${v.toFixed(2)} Hz`],
+    ['depthMs', 'Depth', 0, 8, 3, (v) => `${v.toFixed(1)} ms`],
+    ['mix', 'Mix', 0, 1, 0.45, (v) => `${Math.round(v * 100)}%`],
+  ],
+  overdrive: [
+    ['driveDb', 'Drive', 0, 36, 18, (v) => `+${v.toFixed(1)} dB`],
+    ['tone', 'Tone', 0, 1, 0.6, (v) => `${Math.round(v * 100)}%`],
+    ['level', 'Level', 0, 1, 0.7, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
+  ],
+  chroma: [
+    ['size', 'Size', 0, 1, 0.6, (v) => `${Math.round(v * 100)}%`],
+    ['damp', 'Damp', 0, 1, 0.3, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
+    ['predelayMs', 'Pre-delay', 0, 200, 20, (v) => `${Math.round(v)} ms`],
+  ],
 };
 
 /** Looks up one parameter definition by plugin type and parameter name. */

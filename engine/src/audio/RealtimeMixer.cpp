@@ -599,6 +599,41 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 19;
                 insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
+            else if (slot.type == "compo")
+            {
+                insert.type = 20;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "compf")
+            {
+                insert.type = 21;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "eqa")
+            {
+                insert.type = 22;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "tapedelay")
+            {
+                insert.type = 23;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "bbdchorus")
+            {
+                insert.type = 24;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "overdrive")
+            {
+                insert.type = 25;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "chroma")
+            {
+                insert.type = 26;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
@@ -1453,6 +1488,286 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 right[i] = dryR * (1.0 - mix) + insert.springLpR * mix;
             }
             insert.springPos = pos;
+        }
+        else if (insert.type == 20 || insert.type == 21)
+        {
+            // Analog compressors: opto (20) program-dependent release vs FET (21) fast/hard
+            const bool isFet = insert.type == 21;
+            const double threshold = insert.p0;
+            const double ratio = std::max (1.0, std::min (20.0, insert.p1));
+            const double makeup = gainFromDb (insert.p2);
+            const double defaultAttack = isFet ? 1.0 : 10.0;
+            const double attackMs = std::max (isFet ? 0.05 : 0.1, std::min (isFet ? 50.0 : 200.0, insert.p3 > 0.0 ? insert.p3 : defaultAttack));
+            const double attackCoeff = 1.0 - std::exp (-1.0 / ((attackMs / 1000.0) * sampleRate));
+            const double fetRelease = 1.0 - std::exp (-1.0 / (0.08 * sampleRate));
+            const double slope = 1.0 / ratio - 1.0;
+            const double knee = isFet ? 3.0 : 6.0;
+            const double satK = isFet ? 1.6 : 1.1;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
+                const double over = db - threshold;
+                double targetDb;
+                if (over <= -knee / 2.0) targetDb = 0.0;
+                else if (over >= knee / 2.0) targetDb = over * slope;
+                else targetDb = (slope * (over + knee / 2.0) * (over + knee / 2.0)) / (2.0 * knee);
+                if (isFet)
+                {
+                    const double coeff = targetDb < insert.env ? attackCoeff : fetRelease;
+                    insert.env += (targetDb - insert.env) * coeff;
+                }
+                else if (targetDb < insert.env)
+                {
+                    insert.env += (targetDb - insert.env) * attackCoeff;
+                }
+                else
+                {
+                    const double releaseMs = 120.0 + 380.0 * std::min (1.0, -insert.env / 12.0);
+                    const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
+                    insert.env += (targetDb - insert.env) * releaseCoeff;
+                }
+                const double g = gainFromDb (insert.env) * makeup;
+                left[i] = std::tanh (satK * left[i] * g) / satK;
+                right[i] = std::tanh (satK * right[i] * g) / satK;
+            }
+        }
+        else if (insert.type == 22)
+        {
+            // Analog vintage tube EQ: RBJ curves + drive saturation
+            const double lowDb = insert.p0, midDb = insert.p1, highDb = insert.p2;
+            const double drive = std::max (0.0, std::min (1.0, insert.p3));
+            const BiquadCoeffs stages[3] = {
+                lowShelf (180.0, lowDb, sampleRate),
+                peaking (1000.0, midDb, 0.9, sampleRate),
+                highShelf (6500.0, highDb, sampleRate),
+            };
+            const double k = 1.0 + 2.0 * drive;
+            const bool saturate = drive > 0.0001;
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                double* data = channel == 0 ? left : right;
+                for (int stage = 0; stage < 3; ++stage)
+                {
+                    double b[3] = { stages[stage].b0, stages[stage].b1, stages[stage].b2 };
+                    double a[2] = { stages[stage].a1, stages[stage].a2 };
+                    for (int i = 0; i < numFrames; ++i)
+                        data[i] = biquadProcess (insert.z1[stage][channel], insert.z2[stage][channel], b, a, data[i]);
+                }
+                if (saturate)
+                {
+                    for (int i = 0; i < numFrames; ++i)
+                        data[i] = std::tanh (k * data[i]) / k;
+                }
+            }
+        }
+        else if (insert.type == 23)
+        {
+            // Analog tape delay: wow & flutter, saturation and HF loss in the loop
+            const double timeMs = std::max (1.0, std::min (2000.0, insert.p0));
+            const double feedback = std::max (0.0, std::min (0.95, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double wow = std::max (0.0, std::min (1.0, insert.p3));
+            const double base = (timeMs / 1000.0) * sampleRate;
+            const double lpA = std::exp (-2.0 * kPiMixer * 4500.0 / sampleRate);
+            const int size = static_cast<int> (sampleRate * 2.1) + 8;
+            if (static_cast<int> (insert.delayInL.size()) != size)
+            {
+                insert.delayInL.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInR.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInPos = 0;
+            }
+            const double lfoInc = 2.0 * kPiMixer * 0.5 / sampleRate;
+            const double flInc = 2.0 * kPiMixer * 6.3 / sampleRate;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                insert.lfoPhase += lfoInc;
+                if (insert.lfoPhase > 2.0 * kPiMixer) insert.lfoPhase -= 2.0 * kPiMixer;
+                insert.flutterPhase += flInc;
+                if (insert.flutterPhase > 2.0 * kPiMixer) insert.flutterPhase -= 2.0 * kPiMixer;
+                const double wob = wow * (0.004 * std::sin (insert.lfoPhase) + 0.0015 * std::sin (insert.flutterPhase));
+                const double d = std::max (1.0, base * (1.0 + wob));
+                double readF = static_cast<double> (insert.delayInPos) - d + size;
+                while (readF < 0.0) readF += size;
+                const int i0 = static_cast<int> (readF) % size;
+                const double frac = readF - std::floor (readF);
+                const int i1 = (i0 + 1) % size;
+                const double wetL = insert.delayInL[static_cast<size_t> (i0)] * (1.0 - frac) + insert.delayInL[static_cast<size_t> (i1)] * frac;
+                const double wetR = insert.delayInR[static_cast<size_t> (i0)] * (1.0 - frac) + insert.delayInR[static_cast<size_t> (i1)] * frac;
+                const double dryL = left[i], dryR = right[i];
+                insert.delayLpL = wetL * (1.0 - lpA) + insert.delayLpL * lpA;
+                insert.delayLpR = wetR * (1.0 - lpA) + insert.delayLpR * lpA;
+                insert.delayInL[static_cast<size_t> (insert.delayInPos)] = dryL + (std::tanh (1.3 * insert.delayLpL) / 1.3) * feedback;
+                insert.delayInR[static_cast<size_t> (insert.delayInPos)] = dryR + (std::tanh (1.3 * insert.delayLpR) / 1.3) * feedback;
+                insert.delayInPos = (insert.delayInPos + 1) % size;
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        else if (insert.type == 24)
+        {
+            // Analog BBD chorus ensemble: three modulated taps, band-limited, saturated
+            const double rate = std::max (0.05, std::min (6.0, insert.p0 > 0.0 ? insert.p0 : 0.8));
+            const double depthMs = std::max (0.0, std::min (8.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const int size = static_cast<int> (std::ceil ((26.0 / 1000.0) * sampleRate)) + 8;
+            if (static_cast<int> (insert.modBufL.size()) != size)
+            {
+                insert.modBufL.assign (static_cast<size_t> (size), 0.0);
+                insert.modBufR.assign (static_cast<size_t> (size), 0.0);
+                insert.modPos = 0;
+                insert.lfoPhase = 0.0;
+            }
+            const BiquadCoeffs hpC = highpass (90.0, 0.7071, sampleRate);
+            const BiquadCoeffs lpC = lowpass (5500.0, 0.7071, sampleRate);
+            const double hpB[3] = { hpC.b0, hpC.b1, hpC.b2 };
+            const double hpA[2] = { hpC.a1, hpC.a2 };
+            const double lpB[3] = { lpC.b0, lpC.b1, lpC.b2 };
+            const double lpA[2] = { lpC.a1, lpC.a2 };
+            const double lfoInc = 2.0 * kPiMixer * rate / sampleRate;
+            const double baseMs[3] = { 8.0, 11.5, 15.0 };
+            const double phases[3] = { 0.0, 2.0 * kPiMixer / 3.0, 4.0 * kPiMixer / 3.0 };
+            for (int i = 0; i < numFrames; ++i)
+            {
+                insert.lfoPhase += lfoInc;
+                if (insert.lfoPhase > 2.0 * kPiMixer) insert.lfoPhase -= 2.0 * kPiMixer;
+                const double dryL = left[i], dryR = right[i];
+                insert.modBufL[static_cast<size_t> (insert.modPos)] = dryL;
+                insert.modBufR[static_cast<size_t> (insert.modPos)] = dryR;
+                double wetL = 0.0, wetR = 0.0;
+                for (int t = 0; t < 3; ++t)
+                {
+                    const double ph = insert.lfoPhase + phases[t];
+                    const double msL = baseMs[t] + depthMs * (0.5 + 0.5 * std::sin (ph));
+                    const double msR = baseMs[t] + depthMs * (0.5 + 0.5 * std::sin (ph + kPiMixer));
+                    int rL = insert.modPos - static_cast<int> (std::lround ((msL / 1000.0) * sampleRate));
+                    int rR = insert.modPos - static_cast<int> (std::lround ((msR / 1000.0) * sampleRate));
+                    if (rL < 0) rL += size;
+                    if (rR < 0) rR += size;
+                    wetL += insert.modBufL[static_cast<size_t> (rL)];
+                    wetR += insert.modBufR[static_cast<size_t> (rR)];
+                }
+                wetL /= 3.0;
+                wetR /= 3.0;
+                wetL = biquadProcess (insert.z1[0][0], insert.z2[0][0], hpB, hpA, wetL);
+                wetR = biquadProcess (insert.z1[0][1], insert.z2[0][1], hpB, hpA, wetR);
+                wetL = biquadProcess (insert.z1[1][0], insert.z2[1][0], lpB, lpA, wetL);
+                wetR = biquadProcess (insert.z1[1][1], insert.z2[1][1], lpB, lpA, wetR);
+                wetL = std::tanh (1.2 * wetL) / 1.2;
+                wetR = std::tanh (1.2 * wetR) / 1.2;
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+                insert.modPos = (insert.modPos + 1) % size;
+            }
+        }
+        else if (insert.type == 25)
+        {
+            // Analog tube overdrive: asymmetric soft clipping + tone + level
+            const double driveDb = std::max (0.0, std::min (36.0, insert.p0));
+            const double tone = std::max (0.0, std::min (1.0, insert.p1));
+            const double level = std::max (0.0, std::min (1.0, insert.p2));
+            const double mix = std::max (0.0, std::min (1.0, insert.p3));
+            const double gain = gainFromDb (driveDb);
+            const double outGain = 0.2 + 1.3 * level;
+            const double cutoff = 800.0 * std::pow (2.0, tone * 4.3);
+            const double a = std::exp (-2.0 * kPiMixer * cutoff / sampleRate);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                const double uL = dryL * gain;
+                const double uR = dryR * gain;
+                const double cL = uL >= 0.0 ? std::tanh (uL) : std::tanh (uL * 1.3) / 1.3;
+                const double cR = uR >= 0.0 ? std::tanh (uR) : std::tanh (uR * 1.3) / 1.3;
+                insert.toneLpL = cL * (1.0 - a) + insert.toneLpL * a;
+                insert.toneLpR = cR * (1.0 - a) + insert.toneLpR * a;
+                left[i] = dryL * (1.0 - mix) + insert.toneLpL * outGain * mix;
+                right[i] = dryR * (1.0 - mix) + insert.toneLpR * outGain * mix;
+            }
+        }
+        else if (insert.type == 26)
+        {
+            // Digital algorithmic reverb: FDN with pre-delay
+            const double size = std::max (0.0, std::min (1.0, insert.p0));
+            const double damp = std::max (0.0, std::min (1.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double preMs = std::max (0.0, std::min (200.0, insert.p3));
+            static const int bases[4] = { 1733, 2063, 2477, 2903 };
+            const int sizeKey = static_cast<int> (std::lround (size * 1000.0));
+            if (insert.plateSize != sizeKey)
+            {
+                const double scale = 0.55 + size * 0.9;
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int lenL = std::max (8, static_cast<int> (std::lround ((bases[k] * scale * sampleRate) / 48000.0)));
+                    const int lenR = std::max (8, static_cast<int> (std::lround (lenL * 1.03)));
+                    if (static_cast<int> (insert.plateL[k].size()) < lenL || static_cast<int> (insert.plateR[k].size()) < lenR)
+                    {
+                        insert.plateL[k].assign (static_cast<size_t> (lenL), 0.0);
+                        insert.plateR[k].assign (static_cast<size_t> (lenR), 0.0);
+                        insert.platePosL[k] = 0;
+                        insert.platePosR[k] = 0;
+                    }
+                    insert.plateLenL[k] = lenL;
+                    insert.plateLenR[k] = lenR;
+                }
+                insert.plateSize = sizeKey;
+            }
+            const int preSize = static_cast<int> (sampleRate * 0.25) + 4;
+            if (static_cast<int> (insert.preDelayL.size()) != preSize)
+            {
+                insert.preDelayL.assign (static_cast<size_t> (preSize), 0.0);
+                insert.preDelayR.assign (static_cast<size_t> (preSize), 0.0);
+                insert.preDelayPos = 0;
+            }
+            const int preSamples = std::max (1, static_cast<int> (std::lround ((preMs / 1000.0) * sampleRate)));
+            const double fb = 0.84 + 0.1 * size;
+            const double dampCoeff = damp * 0.88;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                int readPre = insert.preDelayPos - preSamples;
+                if (readPre < 0) readPre += preSize;
+                const double preL = insert.preDelayL[static_cast<size_t> (readPre)];
+                const double preR = insert.preDelayR[static_cast<size_t> (readPre)];
+                insert.preDelayL[static_cast<size_t> (insert.preDelayPos)] = dryL;
+                insert.preDelayR[static_cast<size_t> (insert.preDelayPos)] = dryR;
+                insert.preDelayPos = (insert.preDelayPos + 1) % preSize;
+                double aL[4], aR[4];
+                for (int k = 0; k < 4; ++k)
+                {
+                    const double rawL = insert.plateL[k][static_cast<size_t> (insert.platePosL[k])];
+                    const double rawR = insert.plateR[k][static_cast<size_t> (insert.platePosR[k])];
+                    insert.plateLpL[k] = rawL * (1.0 - dampCoeff) + insert.plateLpL[k] * dampCoeff;
+                    insert.plateLpR[k] = rawR * (1.0 - dampCoeff) + insert.plateLpR[k] * dampCoeff;
+                    aL[k] = insert.plateLpL[k];
+                    aR[k] = insert.plateLpR[k];
+                }
+                const double hL[4] = {
+                    0.5 * (aL[0] + aL[1] + aL[2] + aL[3]),
+                    0.5 * (aL[0] - aL[1] + aL[2] - aL[3]),
+                    0.5 * (aL[0] + aL[1] - aL[2] - aL[3]),
+                    0.5 * (aL[0] - aL[1] - aL[2] + aL[3]),
+                };
+                const double hR[4] = {
+                    0.5 * (aR[0] + aR[1] + aR[2] + aR[3]),
+                    0.5 * (aR[0] - aR[1] + aR[2] - aR[3]),
+                    0.5 * (aR[0] + aR[1] - aR[2] - aR[3]),
+                    0.5 * (aR[0] - aR[1] - aR[2] + aR[3]),
+                };
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int pL = insert.platePosL[k];
+                    const int pR = insert.platePosR[k];
+                    insert.plateL[k][static_cast<size_t> (pL)] = preL * 0.35 + hL[k] * fb;
+                    insert.plateR[k][static_cast<size_t> (pR)] = preR * 0.35 + hR[k] * fb;
+                    insert.platePosL[k] = (pL + 1) % insert.plateLenL[k];
+                    insert.platePosR[k] = (pR + 1) % insert.plateLenR[k];
+                }
+                const double wetL = 0.25 * (aL[0] + aL[1] + aL[2] + aL[3]);
+                const double wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
         }
     }
 }

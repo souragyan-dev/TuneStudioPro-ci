@@ -419,6 +419,65 @@ function createInsertState(slot, sr) {
       apBufL, apBufR, apLen, apPosL, apPosR,
     };
   }
+  if (slot.type === 'compo' || slot.type === 'compf') {
+    return {
+      type: slot.type,
+      env: 0,
+      attackCoeff: 1 - Math.exp(-1 / (0.01 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.12 * sr)),
+    };
+  }
+  if (slot.type === 'eqa') {
+    return {
+      type: 'eqa',
+      low: [new Biquad(), new Biquad()],
+      mid: [new Biquad(), new Biquad()],
+      high: [new Biquad(), new Biquad()],
+    };
+  }
+  if (slot.type === 'tapedelay') {
+    const size = Math.round(sr * 2.1) + 8;
+    return { type: 'tapedelay', bufL: new Float32Array(size), bufR: new Float32Array(size), pos: 0, lpL: 0, lpR: 0, phase: 0, flutter: 0 };
+  }
+  if (slot.type === 'bbdchorus') {
+    const size = Math.ceil(((26 / 1000) * sr)) + 8;
+    const hp = [new Biquad(), new Biquad()];
+    const lp = [new Biquad(), new Biquad()];
+    for (let c = 0; c < 2; c++) {
+      hp[c].setHighpass(90, 0.7071, sr);
+      lp[c].setLowpass(5500, 0.7071, sr);
+    }
+    return {
+      type: 'bbdchorus',
+      bufL: new Float32Array(size), bufR: new Float32Array(size), size, pos: 0, phase: 0,
+      hp, lp,
+    };
+  }
+  if (slot.type === 'overdrive') {
+    return { type: 'overdrive', lpL: 0, lpR: 0 };
+  }
+  if (slot.type === 'chroma') {
+    const bases = [1733, 2063, 2477, 2903];
+    const bufL = [], bufR = [], lenL = [], lenR = [];
+    for (let k = 0; k < 4; k++) {
+      const maxL = Math.ceil((bases[k] * 1.6 * sr) / 48000) + 8;
+      const maxR = Math.ceil((bases[k] * 1.6 * 1.03 * sr) / 48000) + 8;
+      bufL.push(new Float32Array(maxL));
+      bufR.push(new Float32Array(maxR));
+      lenL.push(maxL);
+      lenR.push(maxR);
+    }
+    const preSize = Math.round(sr * 0.25) + 4;
+    return {
+      type: 'chroma', bases, bufL, bufR, lenL, lenR,
+      posL: [0, 0, 0, 0], posR: [0, 0, 0, 0],
+      lpL: [0, 0, 0, 0], lpR: [0, 0, 0, 0],
+      hL: new Float64Array(4), hR: new Float64Array(4),
+      aL: new Float64Array(4), aR: new Float64Array(4),
+      preL: new Float32Array(preSize), preR: new Float32Array(preSize), preSize, prePos: 0,
+      appliedSize: -1,
+    };
+  }
   return { type: 'passthrough' };
 }
 
@@ -1453,6 +1512,234 @@ export class Mixer {
             trackR[i] = dryR * (1 - mix) + state.lpR * mix;
           }
           state.pos = pos;
+        } else if (state.type === 'compo') {
+          // Analog opto compressor: program-dependent release + tube saturation
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -18;
+          const ratio = Math.max(1, Math.min(20, params.ratio ?? 4));
+          const makeup = dbToGain(params.makeupDb ?? 0);
+          const attackMs = Math.max(0.1, Math.min(200, params.attackMs ?? 10));
+          state.attackCoeff = 1 - Math.exp(-1 / ((attackMs / 1000) * sr));
+          const slope = 1 / ratio - 1;
+          const knee = 6;
+          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
+          for (let i = 0; i < frames; i++) {
+            const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const over = db - threshold;
+            let targetDb;
+            if (over <= -knee / 2) targetDb = 0;
+            else if (over >= knee / 2) targetDb = over * slope;
+            else targetDb = (slope * (over + knee / 2) * (over + knee / 2)) / (2 * knee);
+            if (targetDb < state.env) {
+              state.env += (targetDb - state.env) * state.attackCoeff;
+            } else {
+              const releaseMs = 120 + 380 * Math.min(1, -state.env / 12);
+              state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
+              state.env += (targetDb - state.env) * state.releaseCoeff;
+            }
+            const g = dbToGain(state.env) * makeup;
+            trackL[i] = Math.tanh(1.1 * trackL[i] * g) / 1.1;
+            trackR[i] = Math.tanh(1.1 * trackR[i] * g) / 1.1;
+          }
+        } else if (state.type === 'compf') {
+          // Analog FET compressor: very fast attack, hard knee, aggressive saturation
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -18;
+          const ratio = Math.max(1, Math.min(20, params.ratio ?? 4));
+          const makeup = dbToGain(params.makeupDb ?? 0);
+          const attackMs = Math.max(0.05, Math.min(50, params.attackMs ?? 1));
+          state.attackCoeff = 1 - Math.exp(-1 / ((attackMs / 1000) * sr));
+          state.releaseCoeff = 1 - Math.exp(-1 / (0.08 * sr));
+          const slope = 1 / ratio - 1;
+          const knee = 3;
+          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
+          for (let i = 0; i < frames; i++) {
+            const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const over = db - threshold;
+            let targetDb;
+            if (over <= -knee / 2) targetDb = 0;
+            else if (over >= knee / 2) targetDb = over * slope;
+            else targetDb = (slope * (over + knee / 2) * (over + knee / 2)) / (2 * knee);
+            const coeff = targetDb < state.env ? state.attackCoeff : state.releaseCoeff;
+            state.env += (targetDb - state.env) * coeff;
+            const g = dbToGain(state.env) * makeup;
+            trackL[i] = Math.tanh(1.6 * trackL[i] * g) / 1.6;
+            trackR[i] = Math.tanh(1.6 * trackR[i] * g) / 1.6;
+          }
+        } else if (state.type === 'eqa') {
+          // Analog vintage tube EQ: same curves as the digital EQ + drive saturation
+          const params = insert.slot.params || {};
+          const lowDb = params.lowDb ?? 0;
+          const midDb = params.midDb ?? 0;
+          const highDb = params.highDb ?? 0;
+          const drive = Math.max(0, Math.min(1, params.drive ?? 0));
+          for (let c = 0; c < 2; c++) {
+            state.low[c].setLowShelf(180, lowDb, sr);
+            state.mid[c].setPeaking(1000, midDb, 0.9, sr);
+            state.high[c].setHighShelf(6500, highDb, sr);
+          }
+          const k = 1 + 2 * drive;
+          const saturate = drive > 0.0001;
+          for (let i = 0; i < frames; i++) {
+            let l = state.high[0].process(state.mid[0].process(state.low[0].process(trackL[i])));
+            let r = state.high[1].process(state.mid[1].process(state.low[1].process(trackR[i])));
+            if (saturate) {
+              l = Math.tanh(k * l) / k;
+              r = Math.tanh(k * r) / k;
+            }
+            trackL[i] = l;
+            trackR[i] = r;
+          }
+        } else if (state.type === 'tapedelay') {
+          // Analog tape delay: wow & flutter, tape saturation and HF loss in the loop
+          const params = insert.slot.params || {};
+          const timeMs = Math.max(1, Math.min(2000, params.timeMs ?? 300));
+          const feedback = Math.max(0, Math.min(0.95, params.feedback ?? 0.4));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          const wow = Math.max(0, Math.min(1, params.wow ?? 0.3));
+          const base = (timeMs / 1000) * sr;
+          const lpA = Math.exp((-2 * Math.PI * 4500) / sr);
+          const size = state.bufL.length;
+          const lfoInc = (2 * Math.PI * 0.5) / sr;
+          const flInc = (2 * Math.PI * 6.3) / sr;
+          for (let i = 0; i < frames; i++) {
+            state.phase += lfoInc;
+            if (state.phase > Math.PI * 2) state.phase -= Math.PI * 2;
+            state.flutter += flInc;
+            if (state.flutter > Math.PI * 2) state.flutter -= Math.PI * 2;
+            const wob = wow * (0.004 * Math.sin(state.phase) + 0.0015 * Math.sin(state.flutter));
+            const d = Math.max(1, base * (1 + wob));
+            const readF = state.pos - d + size;
+            const baseFloor = Math.floor(readF);
+            const frac = readF - baseFloor;
+            const i0 = ((baseFloor % size) + size) % size;
+            const i1 = (i0 + 1) % size;
+            const wetL = state.bufL[i0] * (1 - frac) + state.bufL[i1] * frac;
+            const wetR = state.bufR[i0] * (1 - frac) + state.bufR[i1] * frac;
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.lpL = wetL * (1 - lpA) + state.lpL * lpA;
+            state.lpR = wetR * (1 - lpA) + state.lpR * lpA;
+            state.bufL[state.pos] = dryL + (Math.tanh(1.3 * state.lpL) / 1.3) * feedback;
+            state.bufR[state.pos] = dryR + (Math.tanh(1.3 * state.lpR) / 1.3) * feedback;
+            state.pos = (state.pos + 1) % size;
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        } else if (state.type === 'bbdchorus') {
+          // Analog BBD chorus ensemble: three modulated taps, band-limited, saturated
+          const params = insert.slot.params || {};
+          const rate = Math.max(0.05, Math.min(6, params.rateHz ?? 0.8));
+          const depthMs = Math.max(0, Math.min(8, params.depthMs ?? 3));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.45));
+          const size = state.size;
+          const lfoInc = (2 * Math.PI * rate) / sr;
+          const taps = [[8, 0], [11.5, (2 * Math.PI) / 3], [15, (4 * Math.PI) / 3]];
+          for (let i = 0; i < frames; i++) {
+            state.phase += lfoInc;
+            if (state.phase > Math.PI * 2) state.phase -= Math.PI * 2;
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.bufL[state.pos] = dryL;
+            state.bufR[state.pos] = dryR;
+            let wetL = 0;
+            let wetR = 0;
+            for (let t = 0; t < 3; t++) {
+              const ph = state.phase + taps[t][1];
+              const msL = taps[t][0] + depthMs * (0.5 + 0.5 * Math.sin(ph));
+              const msR = taps[t][0] + depthMs * (0.5 + 0.5 * Math.sin(ph + Math.PI));
+              const rL = (state.pos - Math.round((msL / 1000) * sr) + size) % size;
+              const rR = (state.pos - Math.round((msR / 1000) * sr) + size) % size;
+              wetL += state.bufL[rL];
+              wetR += state.bufR[rR];
+            }
+            wetL = Math.tanh(1.2 * state.lp[0].process(state.hp[0].process(wetL / 3))) / 1.2;
+            wetR = Math.tanh(1.2 * state.lp[1].process(state.hp[1].process(wetR / 3))) / 1.2;
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+            state.pos = (state.pos + 1) % size;
+          }
+        } else if (state.type === 'overdrive') {
+          // Analog tube overdrive: asymmetric soft clipping + tone + level
+          const params = insert.slot.params || {};
+          const driveDb = Math.max(0, Math.min(36, params.driveDb ?? 18));
+          const tone = Math.max(0, Math.min(1, params.tone ?? 0.6));
+          const level = Math.max(0, Math.min(1, params.level ?? 0.7));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 1));
+          const gain = Math.pow(10, driveDb / 20);
+          const outGain = 0.2 + 1.3 * level;
+          const cutoff = 800 * Math.pow(2, tone * 4.3);
+          const a = Math.exp((-2 * Math.PI * cutoff) / sr);
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            const uL = dryL * gain;
+            const uR = dryR * gain;
+            const cL = uL >= 0 ? Math.tanh(uL) : Math.tanh(uL * 1.3) / 1.3;
+            const cR = uR >= 0 ? Math.tanh(uR) : Math.tanh(uR * 1.3) / 1.3;
+            state.lpL = cL * (1 - a) + state.lpL * a;
+            state.lpR = cR * (1 - a) + state.lpR * a;
+            trackL[i] = dryL * (1 - mix) + state.lpL * outGain * mix;
+            trackR[i] = dryR * (1 - mix) + state.lpR * outGain * mix;
+          }
+        } else if (state.type === 'chroma') {
+          // Digital algorithmic reverb: FDN with pre-delay
+          const params = insert.slot.params || {};
+          const size = Math.max(0, Math.min(1, params.size ?? 0.6));
+          const damp = Math.max(0, Math.min(1, params.damp ?? 0.3));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          const preMs = Math.max(0, Math.min(200, params.predelayMs ?? 20));
+          if (state.appliedSize !== size) {
+            const scale = 0.55 + size * 0.9;
+            for (let k = 0; k < 4; k++) {
+              const lenL = Math.round((state.bases[k] * scale * sr) / 48000);
+              const lenR = Math.round(lenL * 1.03);
+              state.lenL[k] = Math.max(8, Math.min(state.bufL[k].length, lenL));
+              state.lenR[k] = Math.max(8, Math.min(state.bufR[k].length, lenR));
+            }
+            state.appliedSize = size;
+          }
+          const preSamples = Math.max(1, Math.round((preMs / 1000) * sr));
+          const fb = 0.84 + 0.1 * size;
+          const dampCoeff = damp * 0.88;
+          const lpL = state.lpL, lpR = state.lpR, hL = state.hL, hR = state.hR, aL = state.aL, aR = state.aR;
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            const readPre = (state.prePos - preSamples + state.preSize) % state.preSize;
+            const preL = state.preL[readPre];
+            const preR = state.preR[readPre];
+            state.preL[state.prePos] = dryL;
+            state.preR[state.prePos] = dryR;
+            state.prePos = (state.prePos + 1) % state.preSize;
+            for (let k = 0; k < 4; k++) {
+              lpL[k] = state.bufL[k][state.posL[k]] * (1 - dampCoeff) + lpL[k] * dampCoeff;
+              lpR[k] = state.bufR[k][state.posR[k]] * (1 - dampCoeff) + lpR[k] * dampCoeff;
+              aL[k] = lpL[k];
+              aR[k] = lpR[k];
+            }
+            hL[0] = 0.5 * (aL[0] + aL[1] + aL[2] + aL[3]);
+            hL[1] = 0.5 * (aL[0] - aL[1] + aL[2] - aL[3]);
+            hL[2] = 0.5 * (aL[0] + aL[1] - aL[2] - aL[3]);
+            hL[3] = 0.5 * (aL[0] - aL[1] - aL[2] + aL[3]);
+            hR[0] = 0.5 * (aR[0] + aR[1] + aR[2] + aR[3]);
+            hR[1] = 0.5 * (aR[0] - aR[1] + aR[2] - aR[3]);
+            hR[2] = 0.5 * (aR[0] + aR[1] - aR[2] - aR[3]);
+            hR[3] = 0.5 * (aR[0] - aR[1] - aR[2] + aR[3]);
+            for (let k = 0; k < 4; k++) {
+              const pL = state.posL[k], pR = state.posR[k];
+              state.bufL[k][pL] = preL * 0.35 + hL[k] * fb;
+              state.bufR[k][pR] = preR * 0.35 + hR[k] * fb;
+              state.posL[k] = (pL + 1) % state.lenL[k];
+              state.posR[k] = (pR + 1) % state.lenR[k];
+            }
+            const wetL = 0.25 * (aL[0] + aL[1] + aL[2] + aL[3]);
+            const wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
         }
       }
 

@@ -300,28 +300,58 @@ export function createInspector({ store, engine, app }) {
       el('div', { class: 'mini-label', style: { marginTop: '12px' } }, 'Inserts'),
       el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' } },
         ...insertRows,
-        insertRows.length === 0 ? el('div', { class: 'hint-text' }, 'No inserts. Add Tune EQ or Tune Comp below.') : null,
+        insertRows.length === 0 ? el('div', { class: 'hint-text' }, 'No inserts. Pick a plugin from the menu below (Analog or Digital).') : null,
         el('div', { class: 'insp-row', style: { marginTop: '4px' } },
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'eq') }, '+ EQ'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'comp') }, '+ Comp'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'gate') }, '+ Gate'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'tilt') }, '+ Tilt'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'delay') }, '+ Delay'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'chorus') }, '+ Chorus'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'flanger') }, '+ Flanger'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'distortion') }, '+ Drive'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'bitcrusher') }, '+ Crush'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'phaser') }, '+ Phaser'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'deesser') }, '+ De-Ess'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'transient') }, '+ Transient'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'expander') }, '+ Expander'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'multiband') }, '+ Multiband'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'stereodelay') }, '+ St Delay'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'plate') }, '+ Plate'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'pitchshifter') }, '+ Pitch'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'dyneq') }, '+ Dyn EQ'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'lineareq') }, '+ Linear EQ'),
-          el('button', { class: 'btn sm', onclick: () => actions.addInsert(store, track.id, 'spring') }, '+ Spring'),
+          (() => {
+            const select = el('select', {
+              class: 'input add-plugin-select',
+              title: 'Add a Tune plugin insert',
+              onchange: (e) => {
+                const type = e.target.value;
+                if (type) actions.addInsert(store, track.id, type);
+                e.target.value = '';
+              },
+            });
+            select.append(el('option', { value: '' }, '＋ Add plugin…'));
+            for (const section of [
+              ['Analog emulations', [
+                ['compo', 'Tune Opto Comp — analog opto compressor'],
+                ['compf', 'Tune FET Comp — analog FET compressor'],
+                ['eqa', 'Tune Tube EQ — vintage tube EQ'],
+                ['tapedelay', 'Tune Tape Delay — tape delay with wow/flutter'],
+                ['bbdchorus', 'Tune Analog Chorus — BBD ensemble'],
+                ['overdrive', 'Tune Tube Drive — analog overdrive'],
+                ['plate', 'Tune Plate — plate reverb'],
+                ['spring', 'Tune Spring — spring reverb'],
+              ]],
+              ['Digital', [
+                ['eq', 'Tune EQ — channel EQ'],
+                ['lineareq', 'Tune Linear EQ — linear phase EQ'],
+                ['comp', 'Tune Comp — digital compressor'],
+                ['multiband', 'Tune Multipressor — multiband compressor'],
+                ['deesser', 'Tune De-Esser'],
+                ['dyneq', 'Tune Dynamic EQ'],
+                ['gate', 'Tune Gate — noise gate'],
+                ['expander', 'Tune Expander'],
+                ['transient', 'Tune Transient'],
+                ['tilt', 'Tune Tilt EQ'],
+                ['delay', 'Tune Delay'],
+                ['stereodelay', 'Tune Stereo Delay'],
+                ['chorus', 'Tune Chorus'],
+                ['flanger', 'Tune Flanger'],
+                ['phaser', 'Tune Phaser'],
+                ['distortion', 'Tune Distortion'],
+                ['bitcrusher', 'Tune Bit Crusher'],
+                ['pitchshifter', 'Tune Pitch Shift'],
+                ['chroma', 'Tune Digital Reverb — algorithmic reverb'],
+              ]],
+            ]) {
+              const group = el('optgroup', { label: section[0] });
+              for (const [type, label] of section[1]) group.append(el('option', { value: type }, label));
+              select.append(group);
+            }
+            return select;
+          })(),
         ),
         insertEditor,
       ),

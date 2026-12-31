@@ -8,12 +8,15 @@ import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
 import { getPresets, savePreset, deletePreset } from '../audio/pluginpresets.js';
 
 const CATEGORIES = {
-  eq: 'Filter · EQ', lineareq: 'Filter · Linear phase EQ', tilt: 'Filter · Tone', dyneq: 'Dynamic filter', deesser: 'Dynamic filter',
-  comp: 'Dynamics', multiband: 'Dynamics · Multiband', expander: 'Dynamics', gate: 'Dynamics', transient: 'Dynamics',
-  delay: 'Time · Delay', stereodelay: 'Time · Stereo delay',
-  chorus: 'Modulation', flanger: 'Modulation', phaser: 'Modulation',
-  plate: 'Reverb', spring: 'Reverb',
-  distortion: 'Creative · Drive', bitcrusher: 'Creative · Lo-fi', pitchshifter: 'Creative · Pitch',
+  eq: 'Digital · Channel EQ', lineareq: 'Digital · Linear phase EQ', tilt: 'Digital · Tilt EQ',
+  comp: 'Digital · Compressor', compo: 'Analog · Opto compressor', compf: 'Analog · FET compressor',
+  eqa: 'Analog · Vintage tube EQ', tapedelay: 'Analog · Tape delay', bbdchorus: 'Analog · Chorus ensemble',
+  overdrive: 'Analog · Tube overdrive', chroma: 'Digital · Reverb', plate: 'Analog · Plate reverb', spring: 'Analog · Spring reverb',
+  multiband: 'Digital · Multipressor', expander: 'Digital · Expander', gate: 'Digital · Noise gate', transient: 'Digital · Transient shaper',
+  dyneq: 'Digital · Dynamic EQ', deesser: 'Digital · De-esser',
+  delay: 'Digital · Delay', stereodelay: 'Digital · Stereo delay',
+  chorus: 'Digital · Chorus', flanger: 'Digital · Flanger', phaser: 'Digital · Phaser',
+  distortion: 'Digital · Distortion', bitcrusher: 'Digital · Bitcrusher', pitchshifter: 'Digital · Pitch shifter',
 };
 
 // ── biquad magnitude helpers (same cookbook as the engines) ───────────────
@@ -410,6 +413,50 @@ function drawPluginGraph(canvas, type, params) {
       break;
     case 'pitchshifter':
       drawPitchWheel(ctx, w, h, p.semitones ?? 0);
+      break;
+    case 'compo':
+    case 'compf': {
+      const isFet = type === 'compf';
+      const thr = p.thresholdDb ?? -18;
+      const ratio = Math.max(1, p.ratio ?? 4);
+      const makeup = p.makeupDb ?? 0;
+      const slope = 1 / ratio - 1;
+      const knee = isFet ? 3 : 6;
+      drawTransfer(ctx, w, h, (inDb) => {
+        const over = inDb - thr;
+        let reduction;
+        if (over <= -knee / 2) reduction = 0;
+        else if (over >= knee / 2) reduction = over * slope;
+        else reduction = (slope * (over + knee / 2) * (over + knee / 2)) / (2 * knee);
+        return inDb + reduction + makeup;
+      }, { threshold: thr });
+      ctx.fillStyle = isFet ? '#e08a7c' : '#f0b36a';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.fillText(isFet ? `FET · attack ${Number(p.attackMs ?? 1).toFixed(2)} ms` : `Opto · program-dependent release`, 10, 26);
+      break;
+    }
+    case 'eqa':
+      drawResponse(ctx, w, h, filterResponse('eq', p), { markers: [{ freq: 1000, label: 'mid' }] });
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.fillText(`tube drive ${Math.round((p.drive ?? 0) * 100)}%`, 8, h - 6);
+      break;
+    case 'tapedelay':
+      drawEchogram(ctx, w, h, [Math.max(1, p.timeMs ?? 300)], Math.max(0, Math.min(0.95, p.feedback ?? 0.4)), false);
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.fillText(`tape · wow ${Math.round((p.wow ?? 0.3) * 100)}%`, 8, h - 6);
+      break;
+    case 'bbdchorus':
+      drawLfo(ctx, w, h, p.rateHz ?? 0.8, (p.depthMs ?? 3) / 8, 'BBD ensemble');
+      break;
+    case 'overdrive':
+      drawDistortion(ctx, w, h, p.driveDb ?? 18, p.tone ?? 0.6);
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.fillText(`asymmetric tube clip · level ${Math.round((p.level ?? 0.7) * 100)}%`, 8, 28);
+      break;
+    case 'chroma':
+      drawDecay(ctx, w, h, 1.0 + (p.size ?? 0.6) * 3.8, `Digital reverb · pre ${Math.round(p.predelayMs ?? 20)} ms`);
       break;
     default:
       gridLines(ctx, w, h, 6, 4);

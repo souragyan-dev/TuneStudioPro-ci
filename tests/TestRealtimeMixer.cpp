@@ -903,3 +903,134 @@ TEST (realtime_mixer_compressor_knee_and_gate_hold)
         CHECK (std::fabs (left[total - 1]) < 1e-3f);        // closed after hold + 20 ms release
     }
 }
+
+TEST (realtime_mixer_analog_plugins)
+{
+    const int block = 512;
+    const int total = 24000;
+
+    auto makeProject = [] (const char* source, const PluginSlot& slot)
+    {
+        Project p = makePlaybackProject();
+        Track t;
+        t.name = source;
+        t.inserts.push_back (slot);
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        p.tracks.push_back (t);
+        return p;
+    };
+    std::vector<float> left;
+    auto render = [&] (const Project& p, const char* source, const AudioBuffer& buffer, int frames)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        left.assign (static_cast<size_t> (frames), 0.0f);
+        std::vector<float> right (static_cast<size_t> (frames), 0.0f);
+        for (int pos = 0; pos < frames; pos += block)
+            mixer.processBlock (pos, std::min (block, frames - pos), left.data() + pos, right.data() + pos);
+    };
+
+    // Analog opto compressor: 4:1 above −20 dB, then the tube stage saturates
+    {
+        PluginSlot slot;
+        slot.type = "compo"; slot.param0 = -20.0; slot.param1 = 4.0; slot.param2 = 0.0; slot.param3 = 5.0;
+        const AudioBuffer dc = makeConst (1, total, 0.5f);
+        render (makeProject ("dc", slot), "dc", dc, total);
+        const double gainDb = (20.0 * std::log10 (0.5) + 20.0) * (1.0 / 4.0 - 1.0);
+        const double u = 0.5 * std::pow (10.0, gainDb / 20.0);
+        CHECK_NEAR (left[total - 1], std::tanh (1.1 * u) / 1.1 * kCenter, 2e-3);
+    }
+
+    // Analog FET compressor: faster/harder with stronger output saturation
+    {
+        PluginSlot slot;
+        slot.type = "compf"; slot.param0 = -20.0; slot.param1 = 4.0; slot.param2 = 0.0; slot.param3 = 0.5;
+        const AudioBuffer dc = makeConst (1, total, 0.5f);
+        render (makeProject ("dc", slot), "dc", dc, total);
+        const double gainDb = (20.0 * std::log10 (0.5) + 20.0) * (1.0 / 4.0 - 1.0);
+        const double u = 0.5 * std::pow (10.0, gainDb / 20.0);
+        CHECK_NEAR (left[total - 1], std::tanh (1.6 * u) / 1.6 * kCenter, 2e-3);
+    }
+
+    // Vintage tube EQ: drive 0 is the flat digital response, drive adds saturation
+    {
+        PluginSlot slot;
+        slot.type = "eqa"; slot.param0 = 6.0; slot.param1 = 0.0; slot.param2 = 0.0; slot.param3 = 0.0;
+        const AudioBuffer dc = makeConst (1, total, 0.25f);
+        render (makeProject ("dc", slot), "dc", dc, total);
+        CHECK_NEAR (left[total - 1], 0.25 * std::pow (10.0, 6.0 / 20.0) * kCenter, 5e-3);
+
+        PluginSlot driven;
+        driven.type = "eqa"; driven.param0 = 6.0; driven.param1 = 0.0; driven.param2 = 0.0; driven.param3 = 0.5;
+        render (makeProject ("dc", driven), "dc", dc, total);
+        const double u = 0.25 * std::pow (10.0, 6.0 / 20.0);
+        CHECK_NEAR (left[total - 1], std::tanh (2.0 * u) / 2.0 * kCenter, 5e-3);
+    }
+
+    // Tape delay: first echo is exact, the loop adds tape saturation
+    {
+        PluginSlot slot;
+        slot.type = "tapedelay"; slot.param0 = 100.0; slot.param1 = 0.5; slot.param2 = 1.0; slot.param3 = 0.0;
+        AudioBuffer burst (1, 48000);
+        for (int i = 0; i < 4800; ++i)
+            burst.channel (0)[i] = 0.25f;
+        render (makeProject ("burst", slot), "burst", burst, 48000);
+        CHECK (std::fabs (left[1000]) < 1e-4f);
+        CHECK_NEAR (left[4800 + 200], 0.25 * kCenter, 1e-3);
+    }
+
+    // Tube overdrive: asymmetric soft clip + level, then tone low-pass
+    {
+        PluginSlot slot;
+        slot.type = "overdrive"; slot.param0 = 24.0; slot.param1 = 1.0; slot.param2 = 0.7; slot.param3 = 1.0;
+        const AudioBuffer dc = makeConst (1, total, 0.02f);
+        render (makeProject ("dc", slot), "dc", dc, total);
+        const double u = 0.02 * 15.8489;
+        const double outGain = 0.2 + 1.3 * 0.7;
+        CHECK_NEAR (left[total - 1], std::tanh (u) * outGain * kCenter, 5e-3);
+    }
+
+    // Digital reverb and BBD chorus stay bounded and produce their tails / wet signal
+    {
+        PluginSlot reverbSlot;
+        reverbSlot.type = "chroma"; reverbSlot.param0 = 0.6; reverbSlot.param1 = 0.3; reverbSlot.param2 = 1.0; reverbSlot.param3 = 20.0;
+        AudioBuffer burst (1, 48000);
+        for (int i = 0; i < 4800; ++i)
+            burst.channel (0)[i] = 0.25f;
+        render (makeProject ("burst", reverbSlot), "burst", burst, total);
+        float peak = 0.0f, tail = 0.0f;
+        bool finite = true;
+        for (int i = 0; i < total; ++i)
+        {
+            if (! std::isfinite (left[static_cast<size_t> (i)]))
+                finite = false;
+            peak = std::max (peak, std::fabs (left[static_cast<size_t> (i)]));
+            if (i >= 12000 && i < 14048)
+                tail = std::max (tail, std::fabs (left[static_cast<size_t> (i)]));
+        }
+        CHECK (finite);
+        CHECK (peak < 0.8f);
+        CHECK (tail > 1e-4f);
+
+        PluginSlot chorusSlot;
+        chorusSlot.type = "bbdchorus"; chorusSlot.param0 = 0.8; chorusSlot.param1 = 3.0; chorusSlot.param2 = 1.0;
+        AudioBuffer sine (1, total);
+        for (int i = 0; i < total; ++i)
+            sine.channel (0)[i] = 0.4f * static_cast<float> (std::sin (2.0 * 3.14159265358979323846 * 440.0 * i / 48000.0));
+        render (makeProject ("sine", chorusSlot), "sine", sine, total);
+        double energy = 0.0;
+        float chorusPeak = 0.0f;
+        for (int i = 4000; i < total; ++i)
+        {
+            energy += static_cast<double> (left[static_cast<size_t> (i)]) * left[static_cast<size_t> (i)];
+            chorusPeak = std::max (chorusPeak, std::fabs (left[static_cast<size_t> (i)]));
+        }
+        CHECK (std::sqrt (energy / (total - 4000)) > 0.02);
+        CHECK (chorusPeak < 0.8f);
+    }
+}
