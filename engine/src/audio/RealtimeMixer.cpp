@@ -153,6 +153,22 @@ BiquadCoeffs highpass (double freq, double q, double sampleRate) noexcept
     return c;
 }
 
+BiquadCoeffs lowpass (double freq, double q, double sampleRate) noexcept
+{
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0);
+    const double sw = std::sin (w0);
+    const double alpha = sw / (2.0 * q);
+    const double a0 = 1.0 + alpha;
+    BiquadCoeffs c;
+    c.b0 = ((1.0 - cw) * 0.5) / a0;
+    c.b1 = (1.0 - cw) / a0;
+    c.b2 = ((1.0 - cw) * 0.5) / a0;
+    c.a1 = (-2.0 * cw) / a0;
+    c.a2 = (1.0 - alpha) / a0;
+    return c;
+}
+
 inline double biquadProcess (double& z1, double& z2, const double* b, const double* a, double x) noexcept
 {
     const double y = b[0] * x + z1;
@@ -465,10 +481,31 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 12;
                 insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
+            else if (slot.type == "multiband")
+            {
+                insert.type = 13;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "stereodelay")
+            {
+                insert.type = 14;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "plate")
+            {
+                insert.type = 15;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "pitchshifter")
+            {
+                insert.type = 16;
+                insert.p0 = slot.param0; insert.p1 = slot.param1;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
             }
+            insert.p3 = slot.param3;
             insert.bypassed = slot.bypassed;
             track.inserts.push_back (insert);
         }
@@ -933,6 +970,199 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double gain = gainFromDb (insert.env);
                 left[i] *= gain;
                 right[i] *= gain;
+            }
+        }
+        else if (insert.type == 13)
+        {
+            const double threshold = insert.p0;
+            const double ratio = std::max (1.0, std::min (10.0, insert.p1));
+            const double makeup = gainFromDb (insert.p2);
+            const double slope = 1.0 / ratio - 1.0;
+            const BiquadCoeffs lpC = lowpass (250.0, 0.7071, sampleRate);
+            const BiquadCoeffs hpC = highpass (4000.0, 0.7071, sampleRate);
+            const double lpB[3] = { lpC.b0, lpC.b1, lpC.b2 };
+            const double lpA[2] = { lpC.a1, lpC.a2 };
+            const double hpB[3] = { hpC.b0, hpC.b1, hpC.b2 };
+            const double hpA[2] = { hpC.a1, hpC.a2 };
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.005 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.1 * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double l = left[i], r = right[i];
+                const double lowL = biquadProcess (insert.z1[0][0], insert.z2[0][0], lpB, lpA, l);
+                const double lowR = biquadProcess (insert.z1[0][1], insert.z2[0][1], lpB, lpA, r);
+                const double highL = biquadProcess (insert.z1[1][0], insert.z2[1][0], hpB, hpA, l);
+                const double highR = biquadProcess (insert.z1[1][1], insert.z2[1][1], hpB, hpA, r);
+                const double bandL[3] = { lowL, l - lowL - highL, highL };
+                const double bandR[3] = { lowR, r - lowR - highR, highR };
+                double outL = 0.0, outR = 0.0;
+                for (int b = 0; b < 3; ++b)
+                {
+                    const double pk = std::max (std::fabs (bandL[b]), std::fabs (bandR[b]));
+                    const double db = pk > 1e-7 ? 20.0 * std::log10 (pk) : -140.0;
+                    const double over = db - threshold;
+                    const double target = over > 0.0 ? over * slope : 0.0;
+                    const double coeff = target < insert.mbEnv[b] ? attackCoeff : releaseCoeff;
+                    insert.mbEnv[b] += (target - insert.mbEnv[b]) * coeff;
+                    const double g = gainFromDb (insert.mbEnv[b]) * makeup;
+                    outL += bandL[b] * g;
+                    outR += bandR[b] * g;
+                }
+                left[i] = outL;
+                right[i] = outR;
+            }
+        }
+        else if (insert.type == 14)
+        {
+            const double timeL = std::max (1.0, std::min (2000.0, insert.p0 > 0.0 ? insert.p0 : 375.0));
+            const double timeR = std::max (1.0, std::min (2000.0, insert.p1 > 0.0 ? insert.p1 : 500.0));
+            const double feedback = std::max (0.0, std::min (0.9, insert.p2));
+            const double mix = std::max (0.0, std::min (1.0, insert.p3));
+            const int dL = std::max (1, static_cast<int> (std::lround ((timeL / 1000.0) * sampleRate)));
+            const int dR = std::max (1, static_cast<int> (std::lround ((timeR / 1000.0) * sampleRate)));
+            const int size = std::max (dL + 1, std::max (dR + 1, static_cast<int> (sampleRate * 2.1)));
+            if (static_cast<int> (insert.delayInL.size()) != size)
+            {
+                insert.delayInL.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInR.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInPos = 0;
+            }
+            for (int i = 0; i < numFrames; ++i)
+            {
+                int readL = insert.delayInPos - dL;
+                int readR = insert.delayInPos - dR;
+                if (readL < 0) readL += size;
+                if (readR < 0) readR += size;
+                const double wetL = insert.delayInL[static_cast<size_t> (readL)];
+                const double wetR = insert.delayInR[static_cast<size_t> (readR)];
+                const double dryL = left[i], dryR = right[i];
+                insert.delayInL[static_cast<size_t> (insert.delayInPos)] = 0.5 * (dryL + dryR) + wetR * feedback;
+                insert.delayInR[static_cast<size_t> (insert.delayInPos)] = wetL * feedback;
+                insert.delayInPos = (insert.delayInPos + 1) % size;
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        else if (insert.type == 15)
+        {
+            const double size = std::max (0.0, std::min (1.0, insert.p0));
+            const double damp = std::max (0.0, std::min (1.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            static const int bases[4] = { 1733, 2063, 2477, 2903 };
+            const int sizeKey = static_cast<int> (std::lround (size * 1000.0));
+            if (insert.plateSize != sizeKey)
+            {
+                const double scale = 0.5 + size;
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int lenL = std::max (8, static_cast<int> (std::lround ((bases[k] * scale * sampleRate) / 48000.0)));
+                    const int lenR = std::max (8, static_cast<int> (std::lround (lenL * 1.03)));
+                    if (static_cast<int> (insert.plateL[k].size()) < lenL || static_cast<int> (insert.plateR[k].size()) < lenR)
+                    {
+                        insert.plateL[k].assign (static_cast<size_t> (lenL), 0.0);
+                        insert.plateR[k].assign (static_cast<size_t> (lenR), 0.0);
+                        insert.platePosL[k] = 0;
+                        insert.platePosR[k] = 0;
+                    }
+                    insert.plateLenL[k] = lenL;
+                    insert.plateLenR[k] = lenR;
+                }
+                insert.plateSize = sizeKey;
+            }
+            const double fb = 0.86 + 0.06 * size;
+            const double dampCoeff = damp * 0.92;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                double aL[4], aR[4];
+                for (int k = 0; k < 4; ++k)
+                {
+                    const double rawL = insert.plateL[k][static_cast<size_t> (insert.platePosL[k])];
+                    const double rawR = insert.plateR[k][static_cast<size_t> (insert.platePosR[k])];
+                    insert.plateLpL[k] = rawL * (1.0 - dampCoeff) + insert.plateLpL[k] * dampCoeff;
+                    insert.plateLpR[k] = rawR * (1.0 - dampCoeff) + insert.plateLpR[k] * dampCoeff;
+                    aL[k] = insert.plateLpL[k];
+                    aR[k] = insert.plateLpR[k];
+                }
+                const double hL[4] = {
+                    0.5 * (aL[0] + aL[1] + aL[2] + aL[3]),
+                    0.5 * (aL[0] - aL[1] + aL[2] - aL[3]),
+                    0.5 * (aL[0] + aL[1] - aL[2] - aL[3]),
+                    0.5 * (aL[0] - aL[1] - aL[2] + aL[3]),
+                };
+                const double hR[4] = {
+                    0.5 * (aR[0] + aR[1] + aR[2] + aR[3]),
+                    0.5 * (aR[0] - aR[1] + aR[2] - aR[3]),
+                    0.5 * (aR[0] + aR[1] - aR[2] - aR[3]),
+                    0.5 * (aR[0] - aR[1] - aR[2] + aR[3]),
+                };
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int pL = insert.platePosL[k];
+                    const int pR = insert.platePosR[k];
+                    insert.plateL[k][static_cast<size_t> (pL)] = dryL * 0.35 + hL[k] * fb;
+                    insert.plateR[k][static_cast<size_t> (pR)] = dryR * 0.35 + hR[k] * fb;
+                    insert.platePosL[k] = (pL + 1) % insert.plateLenL[k];
+                    insert.platePosR[k] = (pR + 1) % insert.plateLenR[k];
+                }
+                const double wetL = 0.25 * (aL[0] + aL[1] + aL[2] + aL[3]);
+                const double wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        else if (insert.type == 16)
+        {
+            const double semitones = std::max (-12.0, std::min (12.0, insert.p0));
+            const double mix = std::max (0.0, std::min (1.0, insert.p1));
+            if (std::fabs (semitones) >= 0.001)
+            {
+                const int W = std::max (64, static_cast<int> (std::lround (sampleRate * 0.04)));
+                const int size = W + 8;
+                if (insert.shiftSize != size)
+                {
+                    insert.shiftBufL.assign (static_cast<size_t> (size), 0.0);
+                    insert.shiftBufR.assign (static_cast<size_t> (size), 0.0);
+                    insert.shiftPos = 0;
+                    insert.shiftPhase = 0.0;
+                    insert.shiftSize = size;
+                }
+                const double rate = std::pow (2.0, semitones / 12.0);
+                const double step = (1.0 - rate) / static_cast<double> (W);
+                auto readAt = [] (const std::vector<double>& buf, int pos, double d, int n)
+                {
+                    const double idx = static_cast<double> (pos) - d;
+                    const int i0 = static_cast<int> (std::floor (idx));
+                    const double frac = idx - static_cast<double> (i0);
+                    int a0 = i0 % n;
+                    if (a0 < 0) a0 += n;
+                    const int a1 = (a0 + 1) % n;
+                    return buf[static_cast<size_t> (a0)] * (1.0 - frac) + buf[static_cast<size_t> (a1)] * frac;
+                };
+                for (int i = 0; i < numFrames; ++i)
+                {
+                    const double dryL = left[i], dryR = right[i];
+                    insert.shiftBufL[static_cast<size_t> (insert.shiftPos)] = dryL;
+                    insert.shiftBufR[static_cast<size_t> (insert.shiftPos)] = dryR;
+                    const double d1 = 1.0 + insert.shiftPhase * static_cast<double> (W - 1);
+                    double ph2 = insert.shiftPhase + 0.5;
+                    if (ph2 >= 1.0) ph2 -= 1.0;
+                    const double d2 = 1.0 + ph2 * static_cast<double> (W - 1);
+                    const double g1 = std::sin (kPiMixer * insert.shiftPhase);
+                    const double g2 = std::sin (kPiMixer * ph2);
+                    const double wet1L = readAt (insert.shiftBufL, insert.shiftPos, d1, size);
+                    const double wet1R = readAt (insert.shiftBufR, insert.shiftPos, d1, size);
+                    const double wet2L = readAt (insert.shiftBufL, insert.shiftPos, d2, size);
+                    const double wet2R = readAt (insert.shiftBufR, insert.shiftPos, d2, size);
+                    const double wetL = g1 * wet1L + g2 * wet2L;
+                    const double wetR = g1 * wet1R + g2 * wet2R;
+                    left[i] = dryL * (1.0 - mix) + wetL * mix;
+                    right[i] = dryR * (1.0 - mix) + wetR * mix;
+                    insert.shiftPos = (insert.shiftPos + 1) % size;
+                    insert.shiftPhase += step;
+                    if (insert.shiftPhase < 0.0) insert.shiftPhase += 1.0;
+                    else if (insert.shiftPhase >= 1.0) insert.shiftPhase -= 1.0;
+                }
             }
         }
     }

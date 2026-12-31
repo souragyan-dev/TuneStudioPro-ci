@@ -116,9 +116,9 @@ private:
 
     struct Insert
     {
-        int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander
+        int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander, 13 = multiband, 14 = stereo delay, 15 = plate, 16 = pitch shifter
         bool bypassed = false;
-        double p0 = 0.0, p1 = 0.0, p2 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
+        double p0 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
         double z1[3][2], z2[3][2];             // three biquad stages, two channels
         double env = 0.0;
         double gateGain = 1.0;
@@ -136,6 +136,15 @@ private:
         double phX1[8], phY1[8];
         double phFbL = 0.0, phFbR = 0.0;
         double fastEnv = 0.0, slowEnv = 0.0;
+        double mbEnv[3];
+        int plateSize = -1;
+        int plateLenL[4] = { 0, 0, 0, 0 }, plateLenR[4] = { 0, 0, 0, 0 };
+        int platePosL[4] = { 0, 0, 0, 0 }, platePosR[4] = { 0, 0, 0, 0 };
+        std::vector<double> plateL[4], plateR[4];
+        double plateLpL[4] = { 0, 0, 0, 0 }, plateLpR[4] = { 0, 0, 0, 0 };
+        std::vector<double> shiftBufL, shiftBufR;
+        int shiftPos = 0, shiftSize = 0;
+        double shiftPhase = 0.0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)
@@ -143,6 +152,8 @@ private:
                     z1[stage][c] = z2[stage][c] = 0.0;
             for (int i = 0; i < 8; ++i)
                 phX1[i] = phY1[i] = 0.0;
+            for (int b = 0; b < 3; ++b)
+                mbEnv[b] = 0.0;
         }
     };
 

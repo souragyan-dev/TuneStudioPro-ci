@@ -476,3 +476,114 @@ TEST (realtime_mixer_phaser_deesser_transient_and_expander_inserts)
         CHECK (tail < 0.00316f * kCenter * 0.05f);
     }
 }
+
+TEST (realtime_mixer_multiband_stereodelay_plate_and_pitchshifter_inserts)
+{
+    const int block = 512;
+    const int total = 96000;
+    const double twoPi = 6.283185307179586;
+
+    AudioBuffer sine440 (1, total), dcHalf (1, total), burst (1, total);
+    for (int i = 0; i < total; ++i)
+    {
+        sine440.channel (0)[i] = 0.5f * static_cast<float> (std::sin (twoPi * 440.0 * i / 48000.0));
+        dcHalf.channel (0)[i] = 0.5f;
+        burst.channel (0)[i] = i < 4800 ? 0.25f : 0.0f;
+    }
+
+    auto makeProject = [] (const char* source, const PluginSlot& slot)
+    {
+        Project p = makePlaybackProject();
+        Track t;
+        t.name = source;
+        t.inserts.push_back (slot);
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 8 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        p.tracks.push_back (t);
+        return p;
+    };
+
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+    auto render = [&] (const Project& p, const char* source, const AudioBuffer& buffer)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        std::fill (left.begin(), left.end(), 0.0f);
+        std::fill (right.begin(), right.end(), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+
+    // Multiband: DC 0.5 above a −18 dB / 4:1 threshold is pulled down by 8.98 dB
+    {
+        PluginSlot slot;
+        slot.type = "multiband"; slot.param0 = -18.0; slot.param1 = 4.0; slot.param2 = 0.0;
+        render (makeProject ("dc", slot), "dc", dcHalf);
+        const double gain = std::pow (10.0, ((20.0 * std::log10 (0.5) + 18.0) * (0.25 - 1.0)) / 20.0);
+        CHECK_NEAR (left[total - 1], 0.5 * gain * kCenter, 5e-3);
+    }
+
+    // Stereo delay: ping-pong echoes swap channels (left at 100 ms, right at 300 ms)
+    {
+        PluginSlot slot;
+        slot.type = "stereodelay"; slot.param0 = 100.0; slot.param1 = 200.0; slot.param2 = 0.5; slot.param3 = 1.0;
+        render (makeProject ("burst", slot), "burst", burst);
+        CHECK (std::fabs (left[1000]) < 1e-4f);
+        CHECK_NEAR (left[5000], 0.25 * kCenter, 1e-3);
+        CHECK (std::fabs (right[5000]) < 1e-4f);
+        CHECK_NEAR (right[14600], 0.125 * kCenter, 1e-3);
+    }
+
+    // Plate: the burst rings on after it stops and decays, always bounded
+    {
+        PluginSlot slot;
+        slot.type = "plate"; slot.param0 = 0.5; slot.param1 = 0.4; slot.param2 = 1.0;
+        render (makeProject ("burst", slot), "burst", burst);
+        float peak = 0.0f, early = 0.0f, mid = 0.0f, late = 0.0f;
+        bool finite = true;
+        for (int i = 0; i < total; ++i)
+        {
+            const float v = left[i];
+            if (! std::isfinite (v))
+                finite = false;
+            peak = std::max (peak, std::fabs (v));
+            if (i >= 24000 && i < 26048) early = std::max (early, std::fabs (v));
+            if (i >= 48000 && i < 50048) mid = std::max (mid, std::fabs (v));
+            if (i >= 90000 && i < 92048) late = std::max (late, std::fabs (v));
+        }
+        CHECK (finite);
+        CHECK (peak < 0.5f);
+        CHECK (early > 0.01f);
+        CHECK (mid > 1e-4f);
+        CHECK (late < mid);
+    }
+
+    // Pitch shifter: ±12 semitones move a 440 Hz tone to 880 / 220 Hz
+    {
+        auto goertzel = [&] (double freq, int start, int count)
+        {
+            const double w = twoPi * freq / 48000.0;
+            const double c = 2.0 * std::cos (w);
+            double s1 = 0.0, s2 = 0.0;
+            for (int i = start; i < start + count; ++i)
+            {
+                const double s0 = left[i] + c * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            return s1 * s1 + s2 * s2 - c * s1 * s2;
+        };
+        PluginSlot up;
+        up.type = "pitchshifter"; up.param0 = 12.0; up.param1 = 1.0;
+        render (makeProject ("sine", up), "sine", sine440);
+        CHECK (goertzel (880.0, total - 16384, 8192) > 10.0 * goertzel (440.0, total - 16384, 8192));
+        PluginSlot down;
+        down.type = "pitchshifter"; down.param0 = -12.0; down.param1 = 1.0;
+        render (makeProject ("sine", down), "sine", sine440);
+        CHECK (goertzel (220.0, total - 16384, 8192) > 10.0 * goertzel (440.0, total - 16384, 8192));
+    }
+}

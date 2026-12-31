@@ -71,7 +71,7 @@ struct PluginSlot
     std::string type;        ///< "eq" | "comp" | "plugin"
     bool bypassed = false;
     int latencySamples = 0;
-    double param0 = 0.0, param1 = 0.0, param2 = 0.0; ///< eq: low/mid/high dB · comp: threshold/ratio/makeup
+    double param0 = 0.0, param1 = 0.0, param2 = 0.0, param3 = 0.0; ///< eq: low/mid/high dB · comp: threshold/ratio/makeup
 };
 
 /** A track of the arrangement. */

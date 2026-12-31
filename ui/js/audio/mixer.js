@@ -87,6 +87,20 @@ class Biquad {
     this.a2 = (1 - alpha) / a0;
   }
 
+  /** RBJ 2nd-order low-pass (Butterworth at q = 0.7071). */
+  setLowpass(freq, q, sr) {
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = sw / (2 * q);
+    const a0 = 1 + alpha;
+    this.b0 = ((1 - cw) / 2) / a0;
+    this.b1 = (1 - cw) / a0;
+    this.b2 = ((1 - cw) / 2) / a0;
+    this.a1 = (-2 * cw) / a0;
+    this.a2 = (1 - alpha) / a0;
+  }
+
   process(x) {
     const y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
@@ -292,6 +306,46 @@ function createInsertState(slot, sr) {
       attackCoeff: 1 - Math.exp(-1 / (0.002 * sr)),
       releaseCoeff: 1 - Math.exp(-1 / (0.12 * sr)),
     };
+  }
+  if (slot.type === 'multiband') {
+    return {
+      type: 'multiband',
+      lp: [new Biquad(), new Biquad()],
+      hp: [new Biquad(), new Biquad()],
+      found: false,
+      env: new Float64Array(3),
+      attackCoeff: 1 - Math.exp(-1 / (0.005 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.1 * sr)),
+    };
+  }
+  if (slot.type === 'stereodelay') {
+    const size = Math.round(sr * 2.1);
+    return { type: 'stereodelay', bufL: new Float32Array(size), bufR: new Float32Array(size), pos: 0 };
+  }
+  if (slot.type === 'plate') {
+    const bases = [1733, 2063, 2477, 2903];
+    const bufL = [], bufR = [], lenL = [], lenR = [];
+    for (let k = 0; k < 4; k++) {
+      const maxL = Math.ceil((bases[k] * 1.5 * sr) / 48000) + 8;
+      const maxR = Math.ceil((bases[k] * 1.5 * 1.03 * sr) / 48000) + 8;
+      bufL.push(new Float32Array(maxL));
+      bufR.push(new Float32Array(maxR));
+      lenL.push(maxL);
+      lenR.push(maxR);
+    }
+    return {
+      type: 'plate', bases, bufL, bufR, lenL, lenR,
+      posL: [0, 0, 0, 0], posR: [0, 0, 0, 0],
+      lpL: [0, 0, 0, 0], lpR: [0, 0, 0, 0],
+      hL: new Float64Array(4), hR: new Float64Array(4),
+      aL: new Float64Array(4), aR: new Float64Array(4),
+      appliedSize: -1,
+    };
+  }
+  if (slot.type === 'pitchshifter') {
+    const w = Math.max(64, Math.round(sr * 0.04));
+    const size = w + 8;
+    return { type: 'pitchshifter', bufL: new Float32Array(size), bufR: new Float32Array(size), size, w, pos: 0, phase: 0 };
   }
   return { type: 'passthrough' };
 }
@@ -878,6 +932,170 @@ export class Mixer {
             const gain = dbToGain(state.envDb);
             trackL[i] *= gain;
             trackR[i] *= gain;
+          }
+        } else if (state.type === 'multiband') {
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -18;
+          const ratio = Math.max(1, Math.min(10, params.ratio ?? 3));
+          const makeup = dbToGain(params.makeupDb ?? 0);
+          const slope = 1 / ratio - 1;
+          if (!state.found) {
+            for (let c = 0; c < 2; c++) {
+              state.lp[c].setLowpass(250, 0.7071, sr);
+              state.hp[c].setHighpass(4000, 0.7071, sr);
+            }
+            state.found = true;
+          }
+          const env = state.env;
+          for (let i = 0; i < frames; i++) {
+            const l = trackL[i];
+            const r = trackR[i];
+            const lowL = state.lp[0].process(l);
+            const lowR = state.lp[1].process(r);
+            const highL = state.hp[0].process(l);
+            const highR = state.hp[1].process(r);
+            let outL = 0;
+            let outR = 0;
+            for (let b = 0; b < 3; b++) {
+              const bL = b === 0 ? lowL : b === 1 ? l - lowL - highL : highL;
+              const bR = b === 0 ? lowR : b === 1 ? r - lowR - highR : highR;
+              const pk = Math.max(Math.abs(bL), Math.abs(bR));
+              const db = pk > 1e-7 ? 20 * Math.log10(pk) : -140;
+              const over = db - threshold;
+              const target = over > 0 ? over * slope : 0;
+              const coeff = target < env[b] ? state.attackCoeff : state.releaseCoeff;
+              env[b] += (target - env[b]) * coeff;
+              const g = dbToGain(env[b]) * makeup;
+              outL += bL * g;
+              outR += bR * g;
+            }
+            trackL[i] = outL;
+            trackR[i] = outR;
+          }
+        } else if (state.type === 'stereodelay') {
+          const params = insert.slot.params || {};
+          const timeL = Math.max(1, Math.min(2000, params.timeLeftMs ?? 375));
+          const timeR = Math.max(1, Math.min(2000, params.timeRightMs ?? 500));
+          const feedback = Math.max(0, Math.min(0.9, params.feedback ?? 0.4));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.35));
+          const dL = Math.max(1, Math.round((timeL / 1000) * sr));
+          const dR = Math.max(1, Math.round((timeR / 1000) * sr));
+          const size = state.bufL.length;
+          for (let i = 0; i < frames; i++) {
+            const readL = (state.pos - dL + size) % size;
+            const readR = (state.pos - dR + size) % size;
+            const wetL = state.bufL[readL];
+            const wetR = state.bufR[readR];
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.bufL[state.pos] = 0.5 * (dryL + dryR) + wetR * feedback;
+            state.bufR[state.pos] = wetL * feedback;
+            state.pos = (state.pos + 1) % size;
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        } else if (state.type === 'plate') {
+          const params = insert.slot.params || {};
+          const size = Math.max(0, Math.min(1, params.size ?? 0.5));
+          const damp = Math.max(0, Math.min(1, params.damp ?? 0.4));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          if (state.appliedSize !== size) {
+            const scale = 0.5 + size;
+            for (let k = 0; k < 4; k++) {
+              const lenL = Math.round((state.bases[k] * scale * sr) / 48000);
+              const lenR = Math.round(lenL * 1.03);
+              state.lenL[k] = Math.max(8, Math.min(state.bufL[k].length, lenL));
+              state.lenR[k] = Math.max(8, Math.min(state.bufR[k].length, lenR));
+            }
+            state.appliedSize = size;
+          }
+          const fb = 0.86 + 0.06 * size;
+          const dampCoeff = damp * 0.92;
+          const lpL = state.lpL;
+          const lpR = state.lpR;
+          const hL = state.hL;
+          const hR = state.hR;
+          const aL = state.aL;
+          const aR = state.aR;
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            for (let k = 0; k < 4; k++) {
+              const pL = state.posL[k];
+              const pR = state.posR[k];
+              lpL[k] = state.bufL[k][pL] * (1 - dampCoeff) + lpL[k] * dampCoeff;
+              lpR[k] = state.bufR[k][pR] * (1 - dampCoeff) + lpR[k] * dampCoeff;
+              aL[k] = lpL[k];
+              aR[k] = lpR[k];
+            }
+            hL[0] = 0.5 * (aL[0] + aL[1] + aL[2] + aL[3]);
+            hL[1] = 0.5 * (aL[0] - aL[1] + aL[2] - aL[3]);
+            hL[2] = 0.5 * (aL[0] + aL[1] - aL[2] - aL[3]);
+            hL[3] = 0.5 * (aL[0] - aL[1] - aL[2] + aL[3]);
+            hR[0] = 0.5 * (aR[0] + aR[1] + aR[2] + aR[3]);
+            hR[1] = 0.5 * (aR[0] - aR[1] + aR[2] - aR[3]);
+            hR[2] = 0.5 * (aR[0] + aR[1] - aR[2] - aR[3]);
+            hR[3] = 0.5 * (aR[0] - aR[1] - aR[2] + aR[3]);
+            for (let k = 0; k < 4; k++) {
+              const pL = state.posL[k];
+              const pR = state.posR[k];
+              state.bufL[k][pL] = dryL * 0.35 + hL[k] * fb;
+              state.bufR[k][pR] = dryR * 0.35 + hR[k] * fb;
+              state.posL[k] = (pL + 1) % state.lenL[k];
+              state.posR[k] = (pR + 1) % state.lenR[k];
+            }
+            const wetL = 0.25 * (aL[0] + aL[1] + aL[2] + aL[3]);
+            const wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        } else if (state.type === 'pitchshifter') {
+          const params = insert.slot.params || {};
+          const semitones = Math.max(-12, Math.min(12, params.semitones ?? 0));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 1));
+          if (Math.abs(semitones) >= 0.001) {
+            const rate = Math.pow(2, semitones / 12);
+            const W = state.w;
+            const size = state.size;
+            const step = (1 - rate) / W;
+            const bufL = state.bufL;
+            const bufR = state.bufR;
+            let pos = state.pos;
+            let phase = state.phase;
+            for (let i = 0; i < frames; i++) {
+              const dryL = trackL[i];
+              const dryR = trackR[i];
+              bufL[pos] = dryL;
+              bufR[pos] = dryR;
+              const d1 = 1 + phase * (W - 1);
+              let ph2 = phase + 0.5;
+              if (ph2 >= 1) ph2 -= 1;
+              const d2 = 1 + ph2 * (W - 1);
+              const g1 = Math.sin(Math.PI * phase);
+              const g2 = Math.sin(Math.PI * ph2);
+              let i0 = Math.floor(pos - d1);
+              let frac = pos - d1 - i0;
+              let a0 = ((i0 % size) + size) % size;
+              let a1 = (a0 + 1) % size;
+              const wet1L = bufL[a0] * (1 - frac) + bufL[a1] * frac;
+              const wet1R = bufR[a0] * (1 - frac) + bufR[a1] * frac;
+              i0 = Math.floor(pos - d2);
+              frac = pos - d2 - i0;
+              a0 = ((i0 % size) + size) % size;
+              a1 = (a0 + 1) % size;
+              const wet2L = bufL[a0] * (1 - frac) + bufL[a1] * frac;
+              const wet2R = bufR[a0] * (1 - frac) + bufR[a1] * frac;
+              const wetL = g1 * wet1L + g2 * wet2L;
+              const wetR = g1 * wet1R + g2 * wet2R;
+              trackL[i] = dryL * (1 - mix) + wetL * mix;
+              trackR[i] = dryR * (1 - mix) + wetR * mix;
+              pos = (pos + 1) % size;
+              phase += step;
+              if (phase < 0) phase += 1;
+              else if (phase >= 1) phase -= 1;
+            }
+            state.pos = pos;
+            state.phase = phase;
           }
         }
       }

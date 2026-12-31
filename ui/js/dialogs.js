@@ -519,6 +519,26 @@ const INSERT_PARAM_DEFS = {
     ['ratio', 'Ratio', 1, 10, 2, (v) => `${v.toFixed(1)}:1`],
     ['releaseMs', 'Release', 20, 1000, 120, (v) => `${Math.round(v)} ms`],
   ],
+  multiband: [
+    ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
+    ['ratio', 'Ratio', 1, 10, 3, (v) => `${v.toFixed(1)}:1`],
+    ['makeupDb', 'Makeup', 0, 12, 0, (v) => `+${v.toFixed(1)} dB`],
+  ],
+  stereodelay: [
+    ['timeLeftMs', 'Left time', 1, 2000, 375, (v) => `${Math.round(v)} ms`],
+    ['timeRightMs', 'Right time', 1, 2000, 500, (v) => `${Math.round(v)} ms`],
+    ['feedback', 'Feedback', 0, 0.9, 0.4, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.35, (v) => `${Math.round(v * 100)}%`],
+  ],
+  plate: [
+    ['size', 'Size', 0, 1, 0.5, (v) => `${Math.round(v * 100)}%`],
+    ['damp', 'Damp', 0, 1, 0.4, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
+  ],
+  pitchshifter: [
+    ['semitones', 'Semitones', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} st`],
+    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
+  ],
 };
 
 /** Opens the plugin window for an internal insert (real DSP parameters). */

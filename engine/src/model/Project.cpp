@@ -129,7 +129,8 @@ Value slotToJson (const PluginSlot& slot)
         .set ("latencySamples", Value::number (static_cast<double> (slot.latencySamples)))
         .set ("param0", Value::number (slot.param0))
         .set ("param1", Value::number (slot.param1))
-        .set ("param2", Value::number (slot.param2));
+        .set ("param2", Value::number (slot.param2))
+        .set ("param3", Value::number (slot.param3));
 }
 
 PluginSlot slotFromJson (const Value& v)
@@ -144,6 +145,7 @@ PluginSlot slotFromJson (const Value& v)
     slot.param0 = readDouble (v, "param0", 0.0);
     slot.param1 = readDouble (v, "param1", 0.0);
     slot.param2 = readDouble (v, "param2", 0.0);
+    slot.param3 = readDouble (v, "param3", 0.0);
     if (const auto* params = v.find ("params"); params != nullptr && params->isObject())
     {
         // The web UI stores named parameters; map them onto the three slot params.
@@ -220,6 +222,30 @@ PluginSlot slotFromJson (const Value& v)
             slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
             slot.param1 = readDouble (*params, "ratio", slot.param1);
             slot.param2 = readDouble (*params, "releaseMs", slot.param2);
+        }
+        else if (slot.type == "multiband")
+        {
+            slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
+            slot.param1 = readDouble (*params, "ratio", slot.param1);
+            slot.param2 = readDouble (*params, "makeupDb", slot.param2);
+        }
+        else if (slot.type == "stereodelay")
+        {
+            slot.param0 = readDouble (*params, "timeLeftMs", slot.param0);
+            slot.param1 = readDouble (*params, "timeRightMs", slot.param1);
+            slot.param2 = readDouble (*params, "feedback", slot.param2);
+            slot.param3 = readDouble (*params, "mix", slot.param3);
+        }
+        else if (slot.type == "plate")
+        {
+            slot.param0 = readDouble (*params, "size", slot.param0);
+            slot.param1 = readDouble (*params, "damp", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+        else if (slot.type == "pitchshifter")
+        {
+            slot.param0 = readDouble (*params, "semitones", slot.param0);
+            slot.param1 = readDouble (*params, "mix", slot.param1);
         }
     }
     return slot;

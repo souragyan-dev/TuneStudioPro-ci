@@ -261,6 +261,10 @@ export function addInsert(store, trackId, type) {
     deesser: { name: 'Tune De-Esser', params: { freqHz: 6000, thresholdDb: -18, rangeDb: 10 } },
     transient: { name: 'Tune Transient', params: { attackDb: 6, sustainDb: 0 } },
     expander: { name: 'Tune Expander', params: { thresholdDb: -40, ratio: 2, releaseMs: 120 } },
+    multiband: { name: 'Tune Multiband', params: { thresholdDb: -18, ratio: 3, makeupDb: 0 } },
+    stereodelay: { name: 'Tune Stereo Delay', params: { timeLeftMs: 375, timeRightMs: 500, feedback: 0.4, mix: 0.35 } },
+    plate: { name: 'Tune Plate', params: { size: 0.5, damp: 0.4, mix: 0.25 } },
+    pitchshifter: { name: 'Tune Pitch Shift', params: { semitones: 0, mix: 1 } },
   };
   const preset = presets[type];
   if (!preset) return;
