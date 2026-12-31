@@ -500,6 +500,25 @@ const INSERT_PARAM_DEFS = {
     ['downsample', 'Downsample', 1, 32, 1, (v) => `÷${Math.round(v)}`],
     ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
   ],
+  phaser: [
+    ['rateHz', 'Rate', 0.05, 5, 0.5, (v) => `${v.toFixed(2)} Hz`],
+    ['depth', 'Depth', 0, 1, 0.7, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.5, (v) => `${Math.round(v * 100)}%`],
+  ],
+  deesser: [
+    ['freqHz', 'Freq', 1500, 12000, 6000, (v) => `${(v / 1000).toFixed(1)} kHz`],
+    ['thresholdDb', 'Threshold', -40, 0, -18, (v) => `${fmtDb(v)} dB`],
+    ['rangeDb', 'Range', 0, 24, 10, (v) => `${Math.round(v)} dB`],
+  ],
+  transient: [
+    ['attackDb', 'Attack', -12, 12, 6, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
+    ['sustainDb', 'Sustain', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
+  ],
+  expander: [
+    ['thresholdDb', 'Threshold', -70, 0, -40, (v) => `${fmtDb(v)} dB`],
+    ['ratio', 'Ratio', 1, 10, 2, (v) => `${v.toFixed(1)}:1`],
+    ['releaseMs', 'Release', 20, 1000, 120, (v) => `${Math.round(v)} ms`],
+  ],
 };
 
 /** Opens the plugin window for an internal insert (real DSP parameters). */

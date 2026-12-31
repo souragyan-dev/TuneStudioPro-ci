@@ -261,6 +261,38 @@ function createInsertState(slot, sr) {
   if (slot.type === 'bitcrusher') {
     return { type: 'bitcrusher', holdL: 0, holdR: 0, count: 0 };
   }
+  if (slot.type === 'phaser') {
+    return { type: 'phaser', px1: new Float64Array(8), py1: new Float64Array(8), phase: 0, fbL: 0, fbR: 0 };
+  }
+  if (slot.type === 'deesser') {
+    return {
+      type: 'deesser',
+      hp: [new Biquad(), new Biquad()],
+      hpApplied: -1,
+      envDb: 0,
+      attackCoeff: 1 - Math.exp(-1 / (0.001 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.06 * sr)),
+    };
+  }
+  if (slot.type === 'transient') {
+    return {
+      type: 'transient',
+      fast: 0,
+      slow: 0,
+      fastAttack: 1 - Math.exp(-1 / (0.0005 * sr)),
+      fastRelease: 1 - Math.exp(-1 / (0.03 * sr)),
+      slowAttack: 1 - Math.exp(-1 / (0.015 * sr)),
+      slowRelease: 1 - Math.exp(-1 / (0.18 * sr)),
+    };
+  }
+  if (slot.type === 'expander') {
+    return {
+      type: 'expander',
+      envDb: 0,
+      attackCoeff: 1 - Math.exp(-1 / (0.002 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.12 * sr)),
+    };
+  }
   return { type: 'passthrough' };
 }
 
@@ -749,6 +781,103 @@ export class Mixer {
             state.count += 1;
             trackL[i] = trackL[i] * (1 - mix) + state.holdL * mix;
             trackR[i] = trackR[i] * (1 - mix) + state.holdR * mix;
+          }
+        } else if (state.type === 'phaser') {
+          const params = insert.slot.params || {};
+          const rate = Math.max(0.02, Math.min(10, params.rateHz ?? 0.5));
+          const depth = Math.max(0, Math.min(1, params.depth ?? 0.7));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.5));
+          const feedback = 0.25;
+          const lfoInc = (2 * Math.PI * rate) / sr;
+          for (let i = 0; i < frames; i++) {
+            state.phase += lfoInc;
+            if (state.phase > Math.PI * 2) state.phase -= Math.PI * 2;
+            const sweep = 0.5 + 0.5 * depth * Math.sin(state.phase);
+            const freq = 200 * Math.pow(18, sweep);
+            const t = Math.tan((Math.PI * freq) / sr);
+            const a = (t - 1) / (t + 1);
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            let xl = dryL + state.fbL * feedback;
+            for (let s = 0; s < 4; s++) {
+              const y = a * xl + state.px1[s] - a * state.py1[s];
+              state.px1[s] = xl;
+              state.py1[s] = y;
+              xl = y;
+            }
+            state.fbL = xl;
+            let xr = dryR + state.fbR * feedback;
+            for (let s = 0; s < 4; s++) {
+              const k = 4 + s;
+              const y = a * xr + state.px1[k] - a * state.py1[k];
+              state.px1[k] = xr;
+              state.py1[k] = y;
+              xr = y;
+            }
+            state.fbR = xr;
+            trackL[i] = dryL * (1 - mix) + xl * mix;
+            trackR[i] = dryR * (1 - mix) + xr * mix;
+          }
+        } else if (state.type === 'deesser') {
+          const params = insert.slot.params || {};
+          const freq = Math.max(1500, Math.min(12000, params.freqHz ?? 6000));
+          const threshold = params.thresholdDb ?? -18;
+          const rangeDb = Math.max(0, Math.min(24, params.rangeDb ?? 10));
+          if (state.hpApplied !== freq) {
+            state.hp[0].setHighpass(freq, 0.7071, sr);
+            state.hp[1].setHighpass(freq, 0.7071, sr);
+            state.hpApplied = freq;
+          }
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            const hiL = state.hp[0].process(dryL);
+            const hiR = state.hp[1].process(dryR);
+            const peak = Math.max(Math.abs(hiL), Math.abs(hiR));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const over = db - threshold;
+            const targetDb = over > 0 ? -Math.min(rangeDb, over) : 0;
+            const coeff = targetDb < state.envDb ? state.attackCoeff : state.releaseCoeff;
+            state.envDb += (targetDb - state.envDb) * coeff;
+            const gain = dbToGain(state.envDb);
+            trackL[i] = dryL * gain;
+            trackR[i] = dryR * gain;
+          }
+        } else if (state.type === 'transient') {
+          const params = insert.slot.params || {};
+          const attackDb = Math.max(-12, Math.min(12, params.attackDb ?? 6));
+          const sustainDb = Math.max(-12, Math.min(12, params.sustainDb ?? 0));
+          const attackGain = dbToGain(attackDb);
+          const sustainGain = dbToGain(sustainDb);
+          for (let i = 0; i < frames; i++) {
+            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const fc = peak > state.fast ? state.fastAttack : state.fastRelease;
+            state.fast += (peak - state.fast) * fc;
+            const sc = peak > state.slow ? state.slowAttack : state.slowRelease;
+            state.slow += (peak - state.slow) * sc;
+            const denom = Math.max(state.slow, 1e-6);
+            const attackAmt = Math.max(0, Math.min(1, ((state.fast - state.slow) / denom) * 2));
+            const sustainAmt = Math.max(0, Math.min(1, ((state.slow - state.fast) / denom) * 2));
+            const g = Math.max(0.05, Math.min(4, 1 + (attackGain - 1) * attackAmt + (sustainGain - 1) * sustainAmt));
+            trackL[i] *= g;
+            trackR[i] *= g;
+          }
+        } else if (state.type === 'expander') {
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -40;
+          const ratio = Math.max(1, Math.min(10, params.ratio ?? 2));
+          const releaseMs = Math.max(20, Math.min(1000, params.releaseMs ?? 120));
+          state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
+          for (let i = 0; i < frames; i++) {
+            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const under = threshold - db;
+            const targetDb = under > 0 ? -under * (ratio - 1) : 0;
+            const coeff = targetDb > state.envDb ? state.attackCoeff : state.releaseCoeff;
+            state.envDb += (targetDb - state.envDb) * coeff;
+            const gain = dbToGain(state.envDb);
+            trackL[i] *= gain;
+            trackR[i] *= gain;
           }
         }
       }

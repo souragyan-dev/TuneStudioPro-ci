@@ -257,6 +257,10 @@ export function addInsert(store, trackId, type) {
     flanger: { name: 'Tune Flanger', params: { rateHz: 0.25, depthMs: 3, feedback: 0.5 } },
     distortion: { name: 'Tune Distortion', params: { driveDb: 12, tone: 0.7, mix: 1 } },
     bitcrusher: { name: 'Tune Bit Crusher', params: { bits: 8, downsample: 1, mix: 1 } },
+    phaser: { name: 'Tune Phaser', params: { rateHz: 0.5, depth: 0.7, mix: 0.5 } },
+    deesser: { name: 'Tune De-Esser', params: { freqHz: 6000, thresholdDb: -18, rangeDb: 10 } },
+    transient: { name: 'Tune Transient', params: { attackDb: 6, sustainDb: 0 } },
+    expander: { name: 'Tune Expander', params: { thresholdDb: -40, ratio: 2, releaseMs: 120 } },
   };
   const preset = presets[type];
   if (!preset) return;

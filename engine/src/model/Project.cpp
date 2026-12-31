@@ -198,6 +198,29 @@ PluginSlot slotFromJson (const Value& v)
             slot.param1 = readDouble (*params, "downsample", slot.param1);
             slot.param2 = readDouble (*params, "mix", slot.param2);
         }
+        else if (slot.type == "phaser")
+        {
+            slot.param0 = readDouble (*params, "rateHz", slot.param0);
+            slot.param1 = readDouble (*params, "depth", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+        else if (slot.type == "deesser")
+        {
+            slot.param0 = readDouble (*params, "freqHz", slot.param0);
+            slot.param1 = readDouble (*params, "thresholdDb", slot.param1);
+            slot.param2 = readDouble (*params, "rangeDb", slot.param2);
+        }
+        else if (slot.type == "transient")
+        {
+            slot.param0 = readDouble (*params, "attackDb", slot.param0);
+            slot.param1 = readDouble (*params, "sustainDb", slot.param1);
+        }
+        else if (slot.type == "expander")
+        {
+            slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
+            slot.param1 = readDouble (*params, "ratio", slot.param1);
+            slot.param2 = readDouble (*params, "releaseMs", slot.param2);
+        }
     }
     return slot;
 }

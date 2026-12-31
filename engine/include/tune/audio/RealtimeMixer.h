@@ -116,7 +116,7 @@ private:
 
     struct Insert
     {
-        int type = 0;          // 0 = EQ, 1 = compressor, 2 = tilt EQ, 3 = gate, 4 = delay
+        int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander
         bool bypassed = false;
         double p0 = 0.0, p1 = 0.0, p2 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
         double z1[3][2], z2[3][2];             // three biquad stages, two channels
@@ -133,11 +133,16 @@ private:
         double toneLpL = 0.0, toneLpR = 0.0;
         double crushHoldL = 0.0, crushHoldR = 0.0;
         int crushCount = 0;
+        double phX1[8], phY1[8];
+        double phFbL = 0.0, phFbR = 0.0;
+        double fastEnv = 0.0, slowEnv = 0.0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)
                 for (int c = 0; c < 2; ++c)
                     z1[stage][c] = z2[stage][c] = 0.0;
+            for (int i = 0; i < 8; ++i)
+                phX1[i] = phY1[i] = 0.0;
         }
     };
 

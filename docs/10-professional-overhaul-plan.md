@@ -76,3 +76,14 @@
 - تست JS در پیش‌نمایش: Bit Crusher با ۴ بیت روی DC ۰٫۳ → ۰٫۱۷۶۷۸ (۲۵٪×۰٫۷۰۷) ✓؛ Distortion با Drive +۲۴dB روی DC ۰٫۰۲ → ۰٫۲۱۶۹ (tanh(۰٫۳۱۷)×۰٫۷۰۷) ✓؛ Chorus و Flanger روی سینوس ۴۴۰Hz خروجی کرانه‌دار (پیک ۰٫۳۵۴ و ۰٫۲۹۱) با اختلاف RMS از سیگنال خشک (۰٫۱۳۵ و ۰٫۲۰۷) ✓؛ چهار دکمهٔ Inspector در UI حاضرند ✓.
 - تست C++ جدید: `realtime_mixer_distortion_and_bitcrusher_inserts` (همان دو بررسی عددی) اضافه شد.
 - باقی‌ماندهٔ تیکت: مولتی‌بند، De-Esser، Expander، Transient Shaper، Dynamic EQ، Linear-phase EQ، Plate/Spring Reverb، Stereo Delay، Phaser، Pitch Shifter، و پیش‌ست‌ها/اتوماسیون/متر پلاگین‌ها.
+
+
+### دستهٔ سوم پلاگین‌های داخلی (تیکت bc962dca): Phaser، De-Esser، Transient Shaper، Expander
+- **Tune Phaser**: چهار مرحله all-pass درجه‌یک برای هر کانال با Sweep سینوسی ۲۰۰Hz تا ۳٫۶kHz (Rate، Depth، Mix) و فیدبک ثابت ۰٫۲۵.
+- **Tune De-Esser**: فیلتر بالاگذر باتروُرث در فرکانس انتخابی (۱٫۵ تا ۱۲kHz) به‌عنوان کلید آشکارساز؛ کاهش بهرهٔ باند پهن تا سقف Range (۰ تا ۲۴dB) با Attack ۱ms و Release ۶۰ms.
+- **Tune Transient**: دو پیرو پوش (سریع ۰٫۵ms/۳۰ms و کند ۱۵ms/۱۸۰ms) برای جداسازی گذرا از بدنه؛ Attack و Sustain هر کدام ‎−۱۲ تا +۱۲dB، خروجی محدود به ۰٫۰۵ تا ۴ برابر.
+- **Tune Expander**: بسط‌دهندهٔ پایین‌رو با Threshold، Ratio تا ۱۰:۱ و Release (۲۰ تا ۱۰۰۰ms) — زیر آستانه بهره با شیب (ratio−1) کم می‌شود.
+- هر چهار با DSP واقعی در **هر دو موتور JS و C++** و نگاشت `params` در `Project.cpp`؛ در Inspector دکمه‌های «+ Phaser»، «+ De-Ess»، «+ Transient»، «+ Expander» اضافه شد و هر پلاگین پنجرهٔ نوب‌های خودش را دارد.
+- تست JS در پیش‌نمایش: Phaser روی سینوس ۴۴۰Hz اختلاف RMS ۰٫۱۸۹ از خشک با پیک کرانه‌دار ۰٫۲۲۷ ✓؛ De-Esser روی سینوس ۸kHz، RMS از ۰٫۲۵۰ به ۰٫۰۸۱ (‎≈−۹٫۸dB) ✓؛ Transient روی پلهٔ ۰٫۲، پیک آغاز ۰٫۵۶۳ و دم ۰٫۱۴۱۴ ✓؛ Expander روی DC ‎−۵۰dB با آستانهٔ ‎−۳۰dB و ۳:۱، دم ۲٫۲۳e-۵ (‎−۴۰dB) ✓؛ چهار دکمهٔ Inspector در UI حاضرند ✓.
+- تست C++ جدید: `realtime_mixer_phaser_deesser_transient_and_expander_inserts` (همان چهار بررسی) اضافه شد.
+- باقی‌ماندهٔ تیکت: مولتی‌بند کمپرسور، Dynamic EQ، Linear-phase EQ، Plate/Spring Reverb، Stereo Delay، Pitch Shifter، و پیش‌ست‌ها/اتوماسیون/متر پلاگین‌ها.

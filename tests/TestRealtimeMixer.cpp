@@ -379,3 +379,100 @@ TEST (realtime_mixer_distortion_and_bitcrusher_inserts)
         mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
     CHECK_NEAR (left[total - 1], std::tanh (0.02 * 15.8489) * kCenter, 5e-3);
 }
+
+TEST (realtime_mixer_phaser_deesser_transient_and_expander_inserts)
+{
+    const int block = 512;
+    const int total = 48000;
+    const double twoPi = 6.283185307179586;
+
+    AudioBuffer sine440 (1, total), sine8k (1, total), stepDC (1, total), quietDC (1, total);
+    for (int i = 0; i < total; ++i)
+    {
+        sine440.channel (0)[i] = 0.5f * static_cast<float> (std::sin (twoPi * 440.0 * i / 48000.0));
+        sine8k.channel (0)[i] = 0.5f * static_cast<float> (std::sin (twoPi * 8000.0 * i / 48000.0));
+        stepDC.channel (0)[i] = 0.2f;
+        quietDC.channel (0)[i] = 0.00316f; // −50 dB
+    }
+
+    auto makeProject = [] (const char* source, const PluginSlot& slot)
+    {
+        Project p = makePlaybackProject();
+        Track t;
+        t.name = source;
+        t.inserts.push_back (slot);
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        p.tracks.push_back (t);
+        return p;
+    };
+
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+    auto render = [&] (const Project& p, const char* source, const AudioBuffer& buffer)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        std::fill (left.begin(), left.end(), 0.0f);
+        std::fill (right.begin(), right.end(), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+
+    // Phaser: modulated all-pass notches colour the sine while staying bounded
+    {
+        PluginSlot slot;
+        slot.type = "phaser"; slot.param0 = 0.5; slot.param1 = 0.7; slot.param2 = 0.5;
+        render (makeProject ("s440", slot), "s440", sine440);
+        double diff = 0.0, peak = 0.0;
+        for (int i = total - 4096; i < total; ++i)
+        {
+            const double dry = 0.5 * kCenter * std::sin (twoPi * 440.0 * i / 48000.0);
+            const double d = left[i] - dry;
+            diff += d * d;
+            peak = std::max (peak, static_cast<double> (std::fabs (left[i])));
+        }
+        const double diffRms = std::sqrt (diff / 4096.0);
+        CHECK (diffRms > 0.01);
+        CHECK (peak < 0.6);
+    }
+
+    // De-esser: an 8 kHz tone above the threshold is pulled down
+    {
+        PluginSlot slot;
+        slot.type = "deesser"; slot.param0 = 6000.0; slot.param1 = -18.0; slot.param2 = 10.0;
+        render (makeProject ("s8k", slot), "s8k", sine8k);
+        double tail = 0.0;
+        for (int i = total - 4096; i < total; ++i)
+            tail += left[i] * left[i];
+        const double rms = std::sqrt (tail / 4096.0);
+        CHECK (rms < 0.25 * 0.5);
+        CHECK (rms > 0.04);
+    }
+
+    // Transient: +12 dB attack lifts the onset of a step and leaves the tail alone
+    {
+        PluginSlot slot;
+        slot.type = "transient"; slot.param0 = 12.0; slot.param1 = 0.0;
+        render (makeProject ("step", slot), "step", stepDC);
+        float onset = 0.0f;
+        for (int i = 0; i < 500; ++i)
+            onset = std::max (onset, left[i]);
+        CHECK (onset > 0.3f);
+        CHECK_NEAR (left[total - 1], 0.2 * kCenter, 0.01);
+    }
+
+    // Expander: −50 dB DC with a −30 dB / 3:1 threshold falls to −40 dB
+    {
+        PluginSlot slot;
+        slot.type = "expander"; slot.param0 = -30.0; slot.param1 = 3.0; slot.param2 = 50.0;
+        render (makeProject ("quiet", slot), "quiet", quietDC);
+        float tail = 0.0f;
+        for (int i = total - 2000; i < total; ++i)
+            tail = std::max (tail, std::fabs (left[i]));
+        CHECK (tail < 0.00316f * kCenter * 0.05f);
+    }
+}

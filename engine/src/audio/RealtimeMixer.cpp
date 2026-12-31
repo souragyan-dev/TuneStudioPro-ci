@@ -445,6 +445,26 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 8;
                 insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
+            else if (slot.type == "phaser")
+            {
+                insert.type = 9;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "deesser")
+            {
+                insert.type = 10;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "transient")
+            {
+                insert.type = 11;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "expander")
+            {
+                insert.type = 12;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
@@ -804,6 +824,115 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double dryL = left[i], dryR = right[i];
                 left[i] = dryL * (1.0 - mix) + insert.crushHoldL * mix;
                 right[i] = dryR * (1.0 - mix) + insert.crushHoldR * mix;
+            }
+        }
+        else if (insert.type == 9)
+        {
+            const double rate = std::max (0.02, std::min (10.0, insert.p0 > 0.0 ? insert.p0 : 0.5));
+            const double depth = std::max (0.0, std::min (1.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double feedback = 0.25;
+            const double lfoInc = 2.0 * kPiMixer * rate / sampleRate;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                insert.lfoPhase += lfoInc;
+                if (insert.lfoPhase > 2.0 * kPiMixer)
+                    insert.lfoPhase -= 2.0 * kPiMixer;
+                const double sweep = 0.5 + 0.5 * depth * std::sin (insert.lfoPhase);
+                const double freq = 200.0 * std::pow (18.0, sweep);
+                const double t = std::tan (kPiMixer * freq / sampleRate);
+                const double a = (t - 1.0) / (t + 1.0);
+                const double dryL = left[i], dryR = right[i];
+                double xl = dryL + insert.phFbL * feedback;
+                for (int s = 0; s < 4; ++s)
+                {
+                    const double y = a * xl + insert.phX1[s] - a * insert.phY1[s];
+                    insert.phX1[s] = xl;
+                    insert.phY1[s] = y;
+                    xl = y;
+                }
+                insert.phFbL = xl;
+                double xr = dryR + insert.phFbR * feedback;
+                for (int s = 0; s < 4; ++s)
+                {
+                    const int k = 4 + s;
+                    const double y = a * xr + insert.phX1[k] - a * insert.phY1[k];
+                    insert.phX1[k] = xr;
+                    insert.phY1[k] = y;
+                    xr = y;
+                }
+                insert.phFbR = xr;
+                left[i] = dryL * (1.0 - mix) + xl * mix;
+                right[i] = dryR * (1.0 - mix) + xr * mix;
+            }
+        }
+        else if (insert.type == 10)
+        {
+            const double freq = std::max (1500.0, std::min (12000.0, insert.p0 > 0.0 ? insert.p0 : 6000.0));
+            const double threshold = insert.p1;
+            const double rangeDb = std::max (0.0, std::min (24.0, insert.p2));
+            const BiquadCoeffs c = highpass (freq, 0.7071, sampleRate);
+            const double b[3] = { c.b0, c.b1, c.b2 };
+            const double a[2] = { c.a1, c.a2 };
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.06 * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                const double hiL = biquadProcess (insert.z1[0][0], insert.z2[0][0], b, a, dryL);
+                const double hiR = biquadProcess (insert.z1[0][1], insert.z2[0][1], b, a, dryR);
+                const double peak = std::max (std::fabs (hiL), std::fabs (hiR));
+                const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
+                const double over = db - threshold;
+                const double targetDb = over > 0.0 ? -std::min (rangeDb, over) : 0.0;
+                const double coeff = targetDb < insert.env ? attackCoeff : releaseCoeff;
+                insert.env += (targetDb - insert.env) * coeff;
+                const double gain = gainFromDb (insert.env);
+                left[i] = dryL * gain;
+                right[i] = dryR * gain;
+            }
+        }
+        else if (insert.type == 11)
+        {
+            const double attackDb = std::max (-12.0, std::min (12.0, insert.p0));
+            const double sustainDb = std::max (-12.0, std::min (12.0, insert.p1));
+            const double attackGain = gainFromDb (attackDb);
+            const double sustainGain = gainFromDb (sustainDb);
+            const double fastAttack = 1.0 - std::exp (-1.0 / (0.0005 * sampleRate));
+            const double fastRelease = 1.0 - std::exp (-1.0 / (0.03 * sampleRate));
+            const double slowAttack = 1.0 - std::exp (-1.0 / (0.015 * sampleRate));
+            const double slowRelease = 1.0 - std::exp (-1.0 / (0.18 * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                insert.fastEnv += (peak - insert.fastEnv) * (peak > insert.fastEnv ? fastAttack : fastRelease);
+                insert.slowEnv += (peak - insert.slowEnv) * (peak > insert.slowEnv ? slowAttack : slowRelease);
+                const double denom = std::max (insert.slowEnv, 1e-6);
+                const double attackAmt = std::max (0.0, std::min (1.0, ((insert.fastEnv - insert.slowEnv) / denom) * 2.0));
+                const double sustainAmt = std::max (0.0, std::min (1.0, ((insert.slowEnv - insert.fastEnv) / denom) * 2.0));
+                const double g = std::max (0.05, std::min (4.0, 1.0 + (attackGain - 1.0) * attackAmt + (sustainGain - 1.0) * sustainAmt));
+                left[i] *= g;
+                right[i] *= g;
+            }
+        }
+        else if (insert.type == 12)
+        {
+            const double threshold = insert.p0;
+            const double ratio = std::max (1.0, std::min (10.0, insert.p1));
+            const double releaseMs = std::max (20.0, std::min (1000.0, insert.p2 > 0.0 ? insert.p2 : 120.0));
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.002 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
+                const double under = threshold - db;
+                const double targetDb = under > 0.0 ? -under * (ratio - 1.0) : 0.0;
+                const double coeff = targetDb > insert.env ? attackCoeff : releaseCoeff;
+                insert.env += (targetDb - insert.env) * coeff;
+                const double gain = gainFromDb (insert.env);
+                left[i] *= gain;
+                right[i] *= gain;
             }
         }
     }
