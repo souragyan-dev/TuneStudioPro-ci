@@ -1,0 +1,72 @@
+name: Voice transcript
+
+on:
+  push:
+    paths:
+      - "*.m4a"
+      - ".github/workflows/transcribe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  transcribe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install faster-whisper
+        run: pip install --quiet faster-whisper
+
+      - name: Transcribe recordings
+        shell: bash
+        run: |
+          cat > transcribe.py <<'PY'
+          import os, subprocess
+          from faster_whisper import WhisperModel
+
+          files = sorted(f for f in os.listdir('.') if f.lower().endswith('.m4a'))
+          clips = []
+          total = 0.0
+          for name in files:
+              wav = name[:-4] + '.wav'
+              subprocess.run(['ffmpeg', '-y', '-i', name, '-ar', '16000', '-ac', '1', '-vn', wav],
+                             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              dur = float(subprocess.check_output([
+                  'ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                  '-of', 'default=nw=1:nk=1', wav]).decode().strip())
+              total += dur
+              clips.append((name, wav, dur))
+          model_name = 'medium' if total <= 360 else 'small'
+          print(f'total audio {total:.1f}s, model {model_name}', flush=True)
+          model = WhisperModel(model_name, device='cpu', compute_type='int8', cpu_threads=4)
+          with open('transcript.md', 'w', encoding='utf-8') as out:
+              out.write(f'# Voice transcript ({model_name})\n\n')
+              for name, wav, dur in clips:
+                  out.write(f'## {name} ({dur:.1f}s)\n\n')
+                  for label, lang in [('auto', None), ('fa', 'fa')]:
+                      segments, info = model.transcribe(wav, beam_size=5, vad_filter=True, language=lang)
+                      out.write(f'### {label} (detected {info.language} p={info.language_probability:.2f})\n\n')
+                      for seg in segments:
+                          line = f'[{seg.start:6.1f}-{seg.end:6.1f}] {seg.text.strip()}'
+                          print(line, flush=True)
+                          out.write(line + '\n')
+                      out.write('\n')
+          print('TRANSCRIPT DONE', flush=True)
+          PY
+          python transcribe.py
+
+      - name: Publish transcript to voice-transcript branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B voice-transcript
+          git add -f transcript.md
+          git commit -m "Voice transcript"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/voice-transcript
