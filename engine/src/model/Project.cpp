@@ -223,6 +223,9 @@ std::string projectToJson (const Project& project)
          .set ("kind", Value::string (trackKindToString (track.kind)))
          .set ("volumeDb", Value::number (track.volumeDb))
          .set ("pan", Value::number (track.pan))
+         .set ("inputGainDb", Value::number (track.inputGainDb))
+         .set ("phaseInvert", Value::boolean (track.phaseInvert))
+         .set ("hpfHz", Value::number (track.hpfHz))
          .set ("mute", Value::boolean (track.mute))
          .set ("solo", Value::boolean (track.solo))
          .set ("armed", Value::boolean (track.armed));
@@ -313,6 +316,9 @@ std::optional<Project> projectFromJson (const std::string& text)
             track.kind = trackKindFromString (readString (t, "kind", "audio")).value_or (TrackKind::Audio);
             track.volumeDb = readDouble (t, "volumeDb", 0.0);
             track.pan = readDouble (t, "pan", 0.0);
+            track.inputGainDb = readDouble (t, "inputGainDb", 0.0);
+            track.phaseInvert = readBool (t, "phaseInvert", false);
+            track.hpfHz = readDouble (t, "hpfHz", 0.0);
             track.mute = readBool (t, "mute", false);
             track.solo = readBool (t, "solo", false);
             track.armed = readBool (t, "armed", false);

@@ -12,6 +12,8 @@ export function createMixerUI({ store, engine, app }) {
   const root = document.getElementById('mixer');
   let strips = [];
   let master = null;
+  const hpfFreq = (norm) => 20 * Math.pow(20, norm);         // 20 Hz … 400 Hz
+  const hpfNorm = (hz) => (hz > 0 ? Math.log(hz / 20) / Math.log(20) : 0);
 
   function buildStrip(track, index) {
     const points = [];
@@ -87,6 +89,26 @@ export function createMixerUI({ store, engine, app }) {
       onCommit: (v) => actions.setSend(store, track.id, 'reverb', v),
     });
 
+    const inGainKnob = makeKnob({
+      value: track.inputGainDb ?? 0, min: -24, max: 24, bipolar: true, defaultValue: 0, small: true,
+      format: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, label: 'Input gain',
+      onInput: (v) => engine.liveTrack(track.id, { inputGainDb: v }),
+      onCommit: (v) => actions.updateTrack(store, track.id, { inputGainDb: v }, 'Input gain'),
+    });
+    const hpfKnob = makeKnob({
+      value: hpfNorm(track.hpfHz || 0), min: 0, max: 1, defaultValue: 0, small: true,
+      format: (v) => (v <= 0.001 ? 'HPF off' : `HPF ${Math.round(hpfFreq(v))} Hz`), label: 'High-pass',
+      onInput: (v) => engine.liveTrack(track.id, { hpfHz: v <= 0.001 ? 0 : hpfFreq(v) }),
+      onCommit: (v) => actions.updateTrack(store, track.id, { hpfHz: v <= 0.001 ? 0 : Math.round(hpfFreq(v)) }, 'Track HPF'),
+    });
+    const phaseBtn = el('button', {
+      class: `th-btn phase${track.phaseInvert ? ' on' : ''}`, title: 'Invert polarity (Ø)',
+      onclick: () => {
+        engine.liveTrack(track.id, { phaseInvert: !track.phaseInvert });
+        actions.updateTrack(store, track.id, { phaseInvert: !track.phaseInvert }, 'Phase invert');
+      },
+    }, 'Ø');
+
     const band = el('button', {
       class: 'strip-band', title: 'Track color & icon — click to change',
       style: { background: `linear-gradient(180deg, ${shade(track.color, 0.2)} 0%, ${track.color} 46%, ${shade(track.color, -0.44)} 100%)` },
@@ -102,6 +124,10 @@ export function createMixerUI({ store, engine, app }) {
       style: { '--strip-color': track.color, '--strip-tint': hexToRgba(track.color, 0.26) },
     },
     band,
+    el('div', { class: 'strip-input' },
+      el('div', { class: 'input-knob' }, inGainKnob.root, el('span', { class: 'input-label' }, 'GAIN')),
+      el('div', { class: 'input-knob' }, hpfKnob.root, el('span', { class: 'input-label' }, 'HPF')),
+      phaseBtn),
     el('div', { class: 'strip-console' },
       el('div', { class: 'console-knob' },
         el('div', { class: 'knob-ring' }, panKnob.root),

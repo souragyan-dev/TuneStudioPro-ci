@@ -137,6 +137,22 @@ BiquadCoeffs highShelf (double freq, double gainDb, double sampleRate) noexcept
     return c;
 }
 
+BiquadCoeffs highpass (double freq, double q, double sampleRate) noexcept
+{
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0);
+    const double sw = std::sin (w0);
+    const double alpha = sw / (2.0 * q);
+    const double a0 = 1.0 + alpha;
+    BiquadCoeffs c;
+    c.b0 = ((1.0 + cw) * 0.5) / a0;
+    c.b1 = -(1.0 + cw) / a0;
+    c.b2 = ((1.0 + cw) * 0.5) / a0;
+    c.a1 = (-2.0 * cw) / a0;
+    c.a2 = (1.0 - alpha) / a0;
+    return c;
+}
+
 inline double biquadProcess (double& z1, double& z2, const double* b, const double* a, double x) noexcept
 {
     const double y = b[0] * x + z1;
@@ -327,6 +343,12 @@ void RealtimeMixer::setProject (const Project& project)
         anySolo = anySolo || src.solo;
         track.volumeDb = src.volumeDb;
         track.pan = src.pan;
+        track.inputGain = gainFromDb (src.inputGainDb);
+        track.phaseInvert = src.phaseInvert;
+        track.hpfHz = src.hpfHz;
+        track.hpfApplied = -1.0;
+        track.hpZ1L = track.hpZ2L = track.hpZ1R = track.hpZ2R = 0.0;
+        track.smoothInGain = -1.0;
         track.send = src.reverbSend;
 
         for (const auto& c : src.clips)
@@ -680,6 +702,45 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
             }
         }
 
+        // channel input stage: input gain (de-zippered), polarity, high-pass filter
+        {
+            const double inCoef = 1.0 - std::exp (-1.0 / (0.005 * sampleRate));
+            if (track.smoothInGain < 0.0)
+                track.smoothInGain = track.inputGain;
+            const double polarity = track.phaseInvert ? -1.0 : 1.0;
+            if (track.hpfHz > 0.0 && track.hpfHz < sampleRate * 0.45)
+            {
+                if (std::fabs (track.hpfApplied - track.hpfHz) > 1e-6)
+                {
+                    const BiquadCoeffs c = highpass (track.hpfHz, 0.70710678, sampleRate);
+                    track.hpB0 = c.b0; track.hpB1 = c.b1; track.hpB2 = c.b2;
+                    track.hpA1 = c.a1; track.hpA2 = c.a2;
+                    track.hpfApplied = track.hpfHz;
+                }
+                const double b[3] = { track.hpB0, track.hpB1, track.hpB2 };
+                const double a[2] = { track.hpA1, track.hpA2 };
+                for (int i = 0; i < numFrames; ++i)
+                {
+                    track.smoothInGain += (track.inputGain - track.smoothInGain) * inCoef;
+                    const double g = track.smoothInGain * polarity;
+                    left[i] = biquadProcess (track.hpZ1L, track.hpZ2L, b, a, left[i] * g);
+                    right[i] = biquadProcess (track.hpZ1R, track.hpZ2R, b, a, right[i] * g);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < numFrames; ++i)
+                {
+                    track.smoothInGain += (track.inputGain - track.smoothInGain) * inCoef;
+                    const double g = track.smoothInGain * polarity;
+                    left[i] *= g;
+                    right[i] *= g;
+                }
+                track.hpZ1L = track.hpZ2L = track.hpZ1R = track.hpZ2R = 0.0;
+                track.hpfApplied = -1.0;
+            }
+        }
+
         processInserts (track, left, right, numFrames);
 
         if (trackProcessor)
@@ -806,6 +867,9 @@ void RealtimeMixer::applyLive (const std::string& trackId, const LivePatch& patc
             continue;
         if (patch.hasVolume) track.volumeDb = patch.volumeDb;
         if (patch.hasPan) track.pan = patch.pan;
+        if (patch.hasInputGain) track.inputGain = gainFromDb (patch.inputGainDb);
+        if (patch.hasPhase) track.phaseInvert = patch.phaseInvert;
+        if (patch.hasHpf) track.hpfHz = std::max (0.0, patch.hpfHz);
         if (patch.hasMute) track.mute = patch.mute;
         if (patch.hasSolo)
         {

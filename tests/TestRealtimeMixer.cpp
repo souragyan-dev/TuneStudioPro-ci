@@ -201,3 +201,64 @@ TEST (realtime_mixer_volume_change_is_click_free)
     CHECK (left[blocks * block - 1] < before * 0.4f);
     CHECK (maxStep < 0.02f);
 }
+
+
+TEST (realtime_mixer_input_gain_phase_and_highpass)
+{
+    Project project = makePlaybackProject();
+    Track track;
+    track.name = "Tone";
+    track.inputGainDb = 6.0; // x2
+    Clip clip;
+    clip.source = "dc";
+    clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    track.clips.push_back (clip);
+    project.tracks.push_back (track);
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.25f)));
+    mixer.setProject (project);
+
+    const int block = 512;
+    const int total = 48000;
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+    auto runAll = [&]
+    {
+        std::fill (left.begin(), left.end(), 0.0f);
+        std::fill (right.begin(), right.end(), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+
+    runAll();
+    CHECK_NEAR (left[total - 1], 0.25 * 2.0 * kCenter, 1e-3);
+
+    project.tracks[0].phaseInvert = true;
+    mixer.setProject (project);
+    runAll();
+    CHECK_NEAR (left[total - 1], -0.25 * 2.0 * kCenter, 1e-3);
+
+    Project hp = makePlaybackProject();
+    Track ht;
+    ht.name = "low";
+    ht.hpfHz = 200.0;
+    Clip hc;
+    hc.source = "sine50";
+    hc.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    ht.clips.push_back (hc);
+    hp.tracks.push_back (ht);
+
+    AudioBuffer sine (1, 48000);
+    for (int i = 0; i < 48000; ++i)
+        sine.channel (0)[i] = 0.5f * static_cast<float> (std::sin (2.0 * 3.14159265358979323846 * 50.0 * i / 48000.0));
+    mixer.setSource ("sine50", std::make_shared<const AudioBuffer> (sine));
+    mixer.setProject (hp);
+    runAll();
+
+    float peak = 0.0f;
+    for (int i = 24000; i < total; ++i)
+        peak = std::max (peak, std::fabs (left[i]));
+    CHECK (peak > 0.005f);
+    CHECK (peak < 0.6f * 0.5f * kCenter);
+}

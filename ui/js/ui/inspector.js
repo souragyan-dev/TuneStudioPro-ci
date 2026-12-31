@@ -129,6 +129,23 @@ export function createInspector({ store, engine, app }) {
       },
     });
 
+    const inputGainField = knobField('In Gain', {
+      value: track.inputGainDb ?? 0, min: -24, max: 24, bipolar: true, defaultValue: 0,
+      format: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`,
+      onInput: (v) => engine.liveTrack(track.id, { inputGainDb: v }),
+      onCommit: (v) => actions.updateTrack(store, track.id, { inputGainDb: v }, 'Input gain'),
+    });
+    const hpfField = knobField('HPF', {
+      value: track.hpfHz > 0 ? Math.log(track.hpfHz / 20) / Math.log(20) : 0, min: 0, max: 1, defaultValue: 0,
+      format: (v) => (v <= 0.001 ? 'Off' : `${Math.round(20 * Math.pow(20, v))} Hz`),
+      onInput: (v) => engine.liveTrack(track.id, { hpfHz: v <= 0.001 ? 0 : 20 * Math.pow(20, v) }),
+      onCommit: (v) => actions.updateTrack(store, track.id, { hpfHz: v <= 0.001 ? 0 : Math.round(20 * Math.pow(20, v)) }, 'Track HPF'),
+    });
+    const phaseField = el('button', {
+      class: `btn sm${track.phaseInvert ? ' active' : ''}`, title: 'Invert polarity (Ø)',
+      onclick: () => actions.updateTrack(store, track.id, { phaseInvert: !track.phaseInvert }, 'Phase invert'),
+    }, 'Ø Phase');
+
     const nameInput = el('input', {
       class: 'input', value: track.name,
       onchange: (e) => actions.updateTrack(store, track.id, { name: e.target.value.trim() || track.name }, 'Rename track'),
@@ -252,6 +269,8 @@ export function createInspector({ store, engine, app }) {
       el('div', { class: 'field' }, el('label', {}, 'Name'), nameInput),
       instrumentEditor,
       el('div', { class: 'insp-row', style: { justifyContent: 'space-around', marginTop: '10px' } }, volumeField.root, panField.root),
+      el('div', { class: 'insp-row', style: { justifyContent: 'space-around', alignItems: 'center', marginTop: '6px' } },
+        inputGainField.root, hpfField.root, phaseField),
       el('div', { class: 'insp-row', style: { marginTop: '10px' } },
         el('button', { class: `btn sm${track.mute ? ' active warn' : ''}`, onclick: () => actions.updateTrack(store, track.id, { mute: !track.mute }) }, 'Mute'),
         el('button', { class: `btn sm${track.solo ? ' active' : ''}`, onclick: () => actions.updateTrack(store, track.id, { solo: !track.solo }) }, 'Solo'),

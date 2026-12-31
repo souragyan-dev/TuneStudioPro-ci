@@ -73,6 +73,20 @@ class Biquad {
     this.a2 = ((A + 1) - (A - 1) * cw - two) / a0;
   }
 
+  /** RBJ 2nd-order high-pass (Butterworth at q = 0.7071). */
+  setHighpass(freq, q, sr) {
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = sw / (2 * q);
+    const a0 = 1 + alpha;
+    this.b0 = ((1 + cw) / 2) / a0;
+    this.b1 = (-(1 + cw)) / a0;
+    this.b2 = ((1 + cw) / 2) / a0;
+    this.a1 = (-2 * cw) / a0;
+    this.a2 = (1 - alpha) / a0;
+  }
+
   process(x) {
     const y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
@@ -325,6 +339,9 @@ export class Mixer {
     if ('volumeDb' in patch) track.volumeDb = patch.volumeDb;
     if ('pan' in patch) track.pan = patch.pan;
     if ('send' in patch) track.send = patch.send;
+    if ('inputGainDb' in patch) track.inputGain = dbToGain(patch.inputGainDb);
+    if ('phaseInvert' in patch) track.phaseInvert = !!patch.phaseInvert;
+    if ('hpfHz' in patch) track.hpfHz = Math.max(0, Number(patch.hpfHz) || 0);
     if ('mute' in patch) track.mute = !!patch.mute;
     if ('solo' in patch) {
       track.solo = !!patch.solo;
@@ -372,6 +389,13 @@ export class Mixer {
       solo: track.solo,
       volumeDb: track.volumeDb,
       pan: track.pan,
+      inputGain: dbToGain(track.inputGainDb ?? 0),
+      phaseInvert: !!track.phaseInvert,
+      hpfHz: Math.max(0, Number(track.hpfHz) || 0),
+      hpfApplied: -1,
+      hpfL: new Biquad(),
+      hpfR: new Biquad(),
+      smoothInGain: null,
       send: track.sends?.reverb ?? 0,
       automation: {
         volume: track.automation?.volume ?? { mode: 'off', points: [] },
@@ -522,6 +546,34 @@ export class Mixer {
           const to = Math.min(startSample + frames, noteEnd);
           if (to > from) renderNote(track, note, from, to, startSample, trackL, trackR, sr);
         }
+      }
+
+      // 2.5 channel input stage: input gain (de-zippered), polarity and HPF
+      const inCoeff = 1 - Math.exp(-1 / (0.005 * sr));
+      if (track.smoothInGain == null) track.smoothInGain = track.inputGain;
+      const polarity = track.phaseInvert ? -1 : 1;
+      if (track.hpfHz > 0) {
+        if (track.hpfApplied !== track.hpfHz) {
+          track.hpfL.setHighpass(track.hpfHz, 0.7071, sr);
+          track.hpfR.setHighpass(track.hpfHz, 0.7071, sr);
+          track.hpfApplied = track.hpfHz;
+        }
+        for (let i = 0; i < frames; i++) {
+          track.smoothInGain += (track.inputGain - track.smoothInGain) * inCoeff;
+          const g = track.smoothInGain * polarity;
+          trackL[i] = track.hpfL.process(trackL[i] * g);
+          trackR[i] = track.hpfR.process(trackR[i] * g);
+        }
+      } else {
+        for (let i = 0; i < frames; i++) {
+          track.smoothInGain += (track.inputGain - track.smoothInGain) * inCoeff;
+          const g = track.smoothInGain * polarity;
+          trackL[i] *= g;
+          trackR[i] *= g;
+          track.hpfL.z1 = track.hpfL.z2 = 0;
+          track.hpfR.z1 = track.hpfR.z2 = 0;
+        }
+        track.hpfApplied = -1;
       }
 
       // 3. inserts

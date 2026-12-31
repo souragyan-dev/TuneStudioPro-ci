@@ -19,6 +19,9 @@ struct LivePatch
     bool hasPan = false;      double pan = 0.0;
     bool hasMute = false;     bool mute = false;
     bool hasSolo = false;     bool solo = false;
+    bool hasInputGain = false; double inputGainDb = 0.0;
+    bool hasPhase = false;    bool phaseInvert = false;
+    bool hasHpf = false;      double hpfHz = 0.0;
 };
 
 /** ITU-R BS.1770 loudness meter (K-weighting, 100 ms bins, gated integrated value). */
@@ -148,6 +151,13 @@ private:
         int delayPosL = 0, delayPosR = 0;
         // de-zipper: gain / pan glide toward their targets (~5 ms)
         double smoothGain = -1.0, smoothPanL = 0.0, smoothPanR = 0.0;
+        // channel input stage
+        double inputGain = 1.0;
+        bool phaseInvert = false;
+        double hpfHz = 0.0, hpfApplied = -1.0;
+        double hpB0 = 1.0, hpB1 = 0.0, hpB2 = 0.0, hpA1 = 0.0, hpA2 = 0.0;
+        double hpZ1L = 0.0, hpZ2L = 0.0, hpZ1R = 0.0, hpZ2R = 0.0;
+        double smoothInGain = -1.0;
     };
 
     struct LiveNote

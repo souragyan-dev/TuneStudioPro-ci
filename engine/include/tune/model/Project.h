@@ -83,6 +83,9 @@ struct Track
     TrackKind kind = TrackKind::Audio;
     double volumeDb = 0.0;
     double pan = 0.0;        ///< -1 (left) .. +1 (right)
+    double inputGainDb = 0.0;
+    bool phaseInvert = false;
+    double hpfHz = 0.0;      ///< 0 = high-pass off
     bool mute = false;
     bool solo = false;
     bool armed = false;
