@@ -952,8 +952,9 @@
 
 
 /* ══ track icons · colour strip · style menu (Fender Studio Pro-style) ═════ */
-.ticon { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 6px; }
+.ticon { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 10px; filter: drop-shadow(0 2px 2.5px rgba(0, 0, 0, 0.45)); }
 .ticon svg { display: block; }
+.tune-icon-defs { pointer-events: none; }
 .track-head .th-icon {
   background: none; border: none; padding: 0; margin: 0; flex: none;
   display: inline-flex; cursor: pointer; border-radius: 6px;
@@ -1008,10 +1009,14 @@
   background: linear-gradient(180deg, var(--amber-hi), var(--amber)); color: #1a1206;
   border-color: var(--amber-hi); font-weight: 600;
 }
-.sp-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: none; overflow: visible; padding: 2px; }
+.sp-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 236px; overflow: auto; padding: 2px; }
 .sp-icon-btn {
-  display: flex; justify-content: center; padding: 5px 0; cursor: pointer;
-  background: rgba(0, 0, 0, 0.24); border: 1px solid #232830; border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 5px; cursor: pointer;
+  background: rgba(0, 0, 0, 0.24); border: 1px solid #232830; border-radius: 9px; min-width: 0;
+}
+.sp-icon-label {
+  font-size: 8px; letter-spacing: 0.02em; color: var(--text-dim); max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sp-icon-btn:hover { border-color: #3a4049; }
 .sp-icon-btn.active { border-color: var(--amber); box-shadow: 0 0 0 1px rgba(227, 164, 85, 0.45); }
@@ -1020,8 +1025,9 @@
 
 @media (max-width: 860px) {
   .mixer-view .strip-head { padding: 4px 2px 3px; gap: 3px; }
-  .mixer-view .strip-head .ticon { width: 22px !important; height: 22px !important; }
+  .mixer-view .strip-head .ticon { width: 24px !important; height: 24px !important; }
+  .track-head .th-icon .ticon { width: 26px !important; height: 26px !important; }
   .mixer-view .strip-name { font-size: 9.5px; }
   .track-head .th-top { gap: 4px; }
-  .style-popover { width: 252px; }
+  .style-popover { width: 258px; }
 }

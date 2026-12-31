@@ -98,7 +98,7 @@ export function createMixerUI({ store, engine, app }) {
     },
     stripeBtn,
     el('div', { class: 'strip-head', onclick: () => store.selectTrack(track.id) },
-      createTrackIcon(track.icon || inferTrackIcon(track), track.color, 24),
+      createTrackIcon(track.icon || inferTrackIcon(track), track.color, 28),
       el('div', { class: 'strip-name', title: `${index + 1} · ${track.name}` }, track.name),
     ),
     el('div', { class: 'strip-pan' },

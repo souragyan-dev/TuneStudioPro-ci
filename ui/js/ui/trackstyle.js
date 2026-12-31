@@ -83,7 +83,7 @@ export function openTrackStyleMenu({ store, trackId, anchor, focus = 'color' }) 
         title: icon.label,
         'aria-label': icon.label,
         onclick: () => { actions.updateTrack(store, trackId, { icon: icon.id }, 'Track icon'); render(); },
-      }, createTrackIcon(icon.id, track.color, 24)));
+      }, createTrackIcon(icon.id, track.color, 36), el('span', { class: 'sp-icon-label' }, icon.label)));
     }
     pop.append(grid);
 

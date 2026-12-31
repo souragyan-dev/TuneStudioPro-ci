@@ -117,7 +117,7 @@ export function createTimeline({ store, engine, app }) {
       const iconBtn = el('button', {
         class: 'th-icon', title: 'Track icon — click to choose',
         onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: iconBtn, focus: 'icon' }); },
-      }, createTrackIcon(track.icon || inferTrackIcon(track), track.color, 24));
+      }, createTrackIcon(track.icon || inferTrackIcon(track), track.color, 30));
       const head = el('div', {
         class: `track-head${selected ? ' selected' : ''}`,
         dataset: { trackId: track.id },
