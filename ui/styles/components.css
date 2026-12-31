@@ -855,3 +855,97 @@
 @media (max-width: 860px) {
   .main > .center { grid-column: 1 / -1; }
 }
+
+
+/* ── mixer fixes: meters stretch the full strip, clean inserts, master column ── */
+.mixer-view .strip-body { align-items: stretch; }
+.mixer-view .meter-bezel { height: 100%; align-self: stretch; }
+.mixer-view .meter-bezel .meter { width: 12px !important; height: 100% !important; }
+.mixer-view .strip .fader-wrap { min-height: 110px; }
+.mixer-view .insert-slot { cursor: pointer; justify-content: flex-start; gap: 5px; }
+.insert-power {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 12px; height: 12px; border-radius: 50%; flex: none; cursor: pointer;
+  background: rgba(111, 197, 201, 0.18); color: var(--cyan); font-size: 8px; line-height: 1;
+}
+.insert-slot.bypassed .insert-power { background: rgba(255, 255, 255, 0.06); color: var(--text-faint); }
+.insert-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mixer-view .mm-body { flex: 1; display: flex; gap: 10px; padding: 6px 12px 8px; min-height: 0; }
+.mixer-view .mm-meter-col { width: 26px; flex: none; display: flex; align-items: stretch; }
+.mixer-view .mm-meter-col .meter { width: 100% !important; height: 100% !important; border-radius: 4px; }
+.mixer-view .mm-side { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mixer-view .mm-side .lufs-readout { padding: 2px 0 6px; }
+.mixer-view .console-master .mm-fader { padding: 6px 0 0 !important; }
+.mixer-view .console-master .strip-db { margin: 4px 0 2px; }
+.insert-dialog-grid { display: flex; gap: 18px; justify-content: space-around; padding: 6px 0; flex-wrap: wrap; }
+.insert-knob { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+@media (max-width: 860px) {
+  .mixer-view .strip .fader-wrap { min-height: 96px; }
+  .strip-inserts { min-height: 32px; }
+}
+
+
+/* ── status-bar autosave chip (replaces the overlay banner) ─────────────── */
+.sb-recovery { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
+.sb-rec-text { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 10px; }
+.sb-recovery .btn { height: 18px; padding: 0 6px; font-size: 10px; line-height: 1; }
+.statusbar { gap: 8px; }
+
+@media (max-width: 860px) {
+  /* compact console on phones: all strips + master fit on screen */
+  .mixer-view .strip { width: 68px; }
+  .mixer-view .mixer-master.console-master { width: 190px; margin-left: 6px; }
+  .mixer-view .strip-name { font-size: 9px; }
+  .mixer-view .strip-num { font-size: 8px; padding: 0 3px; }
+  .mixer-view .strip-pan { padding: 2px 0; }
+  .knob-ring { width: 34px; height: 34px; }
+  .mixer-view .strip-inserts { padding: 3px 4px 1px; }
+  .mixer-view .insert-slot { height: 17px; font-size: 8.5px; }
+  .mixer-view .strip-send { padding: 2px 4px 3px; gap: 3px; }
+  .mixer-view .strip-body { padding: 4px 5px 0; gap: 4px; }
+  .mixer-view .strip .fader-wrap { min-height: 84px; }
+  .mixer-view .fader-cap { width: 26px; height: 17px; margin-left: -13px; margin-top: -8.5px; }
+  .mixer-view .strip-btns { gap: 3px; padding: 5px 2px 4px; }
+  .mixer-view .strip-btns .th-btn { width: 18px; height: 18px; font-size: 8px; }
+  .mixer-view .strip-db { font-size: 8.5px; margin: 0 4px 5px; padding: 2px 0; }
+  .mixer-view .mm-side .lufs-readout { padding: 1px 0 4px; gap: 5px; }
+  .mixer-view .mm-side .lufs-readout .val { font-size: 12px; }
+  .mixer-view .mm-side .lufs-readout .cap { font-size: 7px; letter-spacing: 0.1em; }
+  .mixer-view .mm-meter-col { width: 20px; }
+  .mixer-view .mm-head { padding: 7px 8px 2px; font-size: 9px; gap: 5px; }
+  .mixer-view .mm-body { gap: 7px; padding: 4px 8px 6px; }
+  .sb-rec-text { max-width: 96px; }
+  .sb-recovery .btn { padding: 0 4px; }
+}
+
+
+/* ── mixer polish: slim FX send slider, master meter scale, full strip names ── */
+.mixer-view .strip-send input[type=range] {
+  -webkit-appearance: none; appearance: none; height: 14px; flex: 1; min-width: 0;
+  background: transparent; accent-color: var(--amber);
+}
+.mixer-view .strip-send input[type=range]::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 2px;
+  background: linear-gradient(90deg, #2a2e35, #4a4031);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.mixer-view .strip-send input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 10px; height: 10px; margin-top: -3.5px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f8d08c, #a56c30);
+  border: 1px solid #2a1d0c; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.mixer-view .strip-send input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: #2a2e35; }
+.mixer-view .strip-send input[type=range]::-moz-range-thumb {
+  width: 10px; height: 10px; border-radius: 50%; background: #e3a455; border: 1px solid #2a1d0c;
+}
+.mixer-view .mm-meter-col { position: relative; }
+.mixer-view .mm-meter-col::after {
+  content: ''; position: absolute; right: -9px; top: 4px; bottom: 4px; width: 6px; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(236, 229, 216, 0.32) 0 1px, transparent 1px 12.5%);
+  opacity: 0.5;
+}
+@media (max-width: 860px) {
+  .mixer-view .strip-num { display: none; }
+  .mixer-view .strip-head { padding: 4px 2px; margin: 4px 3px 2px; }
+  .mixer-view .strip-name { font-size: 9.5px; }
+}

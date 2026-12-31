@@ -162,15 +162,17 @@ export function makeKnob(opts) {
 export function makeFader(opts) {
   const { min = -60, max = 6, onInput = () => {}, onCommit = () => {} } = opts;
   let value = clamp(opts.value ?? 0, min, max);
+  const CURVE = 2.2; // console taper: finer resolution around 0 dB, 0 dB sits at ~78% travel
 
   const root = el('div', { class: 'fader-wrap' });
   const track = el('div', { class: 'fader-track' });
   const cap = el('div', { class: 'fader-cap' });
   root.append(track, cap);
 
-  const frac = (v) => (v - min) / (max - min);
+  const frac = (v) => Math.pow(clamp((v - min) / (max - min), 0, 1), CURVE);
+  const valueAt = (position) => min + Math.pow(clamp(position, 0, 1), 1 / CURVE) * (max - min);
   function paint() {
-    const f = clamp(frac(value), 0, 1);
+    const f = frac(value);
     cap.style.top = `${(1 - f) * 100}%`;
     root.dataset.value = String(value);
   }
@@ -186,7 +188,7 @@ export function makeFader(opts) {
     const rect = root.getBoundingClientRect();
     const usable = rect.height - 18;
     const y = clamp(e.clientY - rect.top - 9, 0, usable);
-    const next = min + (1 - y / usable) * (max - min);
+    const next = valueAt(1 - y / usable);
     if (Math.abs(next - value) > 0.001) {
       value = next;
       paint();
@@ -239,8 +241,18 @@ export class Meter {
     this.holdR = Math.max(this.peakR, this.holdR - 0.004);
 
     const { ctx, canvas } = this;
-    const W = canvas.width;
-    const H = canvas.height;
+    const fallbackW = parseFloat(canvas.style.width) || 12;
+    const fallbackH = parseFloat(canvas.style.height) || 100;
+    const cssW = canvas.clientWidth || fallbackW;
+    const cssH = canvas.clientHeight || fallbackH;
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    const W = Math.max(4, Math.round(cssW * dpr));
+    const H = Math.max(4, Math.round(cssH * dpr));
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#080a0c';
     ctx.fillRect(0, 0, W, H);

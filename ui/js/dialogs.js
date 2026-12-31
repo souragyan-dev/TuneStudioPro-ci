@@ -1,7 +1,7 @@
 // Studio dialogs: audio settings (device / buffer / latency / recording options)
 // and the session dialog (snapshots, cue mixes, journal, delivery bundle).
 
-import { el, toast, openDialog, promptDialog, fmtDb } from './controls.js';
+import { el, toast, openDialog, promptDialog, fmtDb, makeKnob } from './controls.js';
 import * as actions from './actions.js';
 import { buildCueMix, buildStems } from './audio/export.js';
 import { buildDeliveryBundle } from './delivery.js';
@@ -452,5 +452,77 @@ export function openSessionDialog({ store, hostBridge, app, engine }) {
   });
   refresh();
   store.on('project', () => { if (dlg.root.isConnected) refresh(); });
+  return dlg;
+}
+
+
+// ── internal plugin window (Tune EQ / Tune Comp) ──────────────────────────
+const INSERT_PARAM_DEFS = {
+  eq: [
+    ['lowDb', 'Low 180 Hz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+    ['midDb', 'Mid 1 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+    ['highDb', 'High 6.5 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
+  ],
+  comp: [
+    ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
+    ['ratio', 'Ratio', 1, 20, 4, (v) => `${v.toFixed(1)}:1`],
+    ['makeupDb', 'Makeup', 0, 24, 0, (v) => `+${v.toFixed(1)} dB`],
+  ],
+};
+
+/** Opens the plugin window for an internal insert (real DSP parameters). */
+export function openInsertDialog({ store, engine, trackId, insertId }) {
+  const body = el('div');
+  const lookup = () => {
+    const track = store.project.tracks.find((t) => t.id === trackId);
+    const insert = track?.inserts.find((i) => i.id === insertId);
+    return { track, insert };
+  };
+  const render = () => {
+    body.replaceChildren();
+    const { track, insert } = lookup();
+    if (!track || !insert) {
+      body.append(el('div', { class: 'hint-text' }, 'This insert was removed.'));
+      return;
+    }
+    const defs = INSERT_PARAM_DEFS[insert.type] || [];
+    if (!defs.length) {
+      body.append(el('div', { class: 'hint-text' }, 'Open this plugin in its own window (VST3 / AU plugin editor).'));
+      return;
+    }
+    body.append(
+      el('div', { class: 'hint-text', style: { marginBottom: '8px' } },
+        `${track.name} · ${insert.name}${insert.bypassed ? ' · bypassed' : ''}`),
+      el('div', { class: 'insert-dialog-grid' },
+        ...defs.map(([param, label, min, max, def, fmt]) => {
+          const knob = makeKnob({
+            value: insert.params?.[param] ?? def, min, max, defaultValue: def, bipolar: min < 0, format: fmt,
+            onInput: () => engine.liveTrack(track.id, { inserts: track.inserts }),
+            onCommit: (v) => actions.setInsertParam(store, track.id, insert.id, param, v, `Insert ${insert.name}`),
+          });
+          return el('div', { class: 'insert-knob' }, knob.root, el('div', { class: 'mini-label' }, label));
+        })),
+    );
+  };
+  const dlg = openDialog({
+    title: 'Insert',
+    body,
+    footer: [
+      el('button', {
+        class: 'btn sm',
+        onclick: () => { actions.toggleInsertBypass(store, trackId, insertId); render(); },
+      }, 'Bypass'),
+      el('button', {
+        class: 'btn sm warn',
+        onclick: () => { actions.removeInsert(store, trackId, insertId); dlg.close(); },
+      }, 'Remove'),
+      el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Close'),
+    ],
+    width: 'min(430px, 100%)',
+  });
+  const { insert } = lookup();
+  const titleEl = dlg.dialog.querySelector('.dialog-title');
+  if (titleEl && insert) titleEl.textContent = insert.name;
+  render();
   return dlg;
 }

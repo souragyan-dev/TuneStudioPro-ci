@@ -5,7 +5,7 @@ import { el, makeKnob, makeFader, Meter, clamp, fmtDb, fmtPan } from '../control
 import * as actions from '../actions.js';
 import { TICKS_PER_QUARTER } from '../store.js';
 
-export function createMixerUI({ store, engine }) {
+export function createMixerUI({ store, engine, app }) {
   const root = document.getElementById('mixer');
   let strips = [];
   let master = null;
@@ -40,12 +40,33 @@ export function createMixerUI({ store, engine }) {
     });
 
     const meter = new Meter(12, 148);
+    meter.canvas.style.width = '12px';
+    meter.canvas.style.height = '100%';
 
-    const inserts = track.inserts.map((insert) => el('div', {
-      class: `insert-slot${insert.bypassed ? ' bypassed' : ''}`,
-      title: `${insert.name}${insert.bypassed ? ' (bypassed)' : ''}`,
-      onclick: () => { store.selectTrack(track.id); actions.toggleInsertBypass(store, track.id, insert.id); },
-    }, el('span', { class: 'dot' }), insert.name));
+    const openInsert = (insert) => {
+      store.selectTrack(track.id);
+      if (insert.format === 'VST3' || insert.format === 'AU') {
+        app?.openPluginEditor?.(insert.id);
+      } else {
+        app?.openInsertEditor?.(track.id, insert.id);
+      }
+    };
+
+    const inserts = track.inserts.map((insert) => {
+      const slot = el('div', {
+        class: `insert-slot${insert.bypassed ? ' bypassed' : ''}`,
+        title: `${insert.name}${insert.bypassed ? ' (bypassed)' : ''} — click to open, power button to bypass`,
+        onclick: () => openInsert(insert),
+      },
+      el('span', { class: 'insert-power', title: insert.bypassed ? 'Enable (bypassed)' : 'Bypass' }, insert.bypassed ? '○' : '●'),
+      el('span', { class: 'insert-name' }, insert.name));
+      slot.querySelector('.insert-power').addEventListener('click', (e) => {
+        e.stopPropagation();
+        store.selectTrack(track.id);
+        actions.toggleInsertBypass(store, track.id, insert.id);
+      });
+      return slot;
+    });
 
     const addInsert = el('div', {
       class: 'insert-slot empty', title: 'Insert Tune EQ',
@@ -102,6 +123,8 @@ export function createMixerUI({ store, engine }) {
 
   function buildMaster(project) {
     const meter = new Meter(16, 120);
+    meter.canvas.style.width = '22px';
+    meter.canvas.style.height = '100%';
     const lufsM = el('div', { class: 'val' }, '—');
     const lufsS = el('div', { class: 'val' }, '—');
     const lufsI = el('div', { class: 'val' }, '—');
@@ -122,8 +145,9 @@ export function createMixerUI({ store, engine }) {
 
     const node = el('div', { class: 'mixer-master console-master' },
       el('div', { class: 'mm-head' }, el('span', { class: 'mm-badge' }, 'MASTER'), 'Bus Out'),
-      el('div', { class: 'mm-led' }, meter.canvas,
-        el('div', { class: 'mm-led-side' },
+      el('div', { class: 'mm-body' },
+        el('div', { class: 'mm-meter-col' }, meter.canvas),
+        el('div', { class: 'mm-side' },
           el('div', { class: 'lufs-readout' },
             el('div', {}, el('div', { class: 'cap' }, 'LUFS-M'), lufsM),
             el('div', {}, el('div', { class: 'cap' }, 'LUFS-S'), lufsS),
@@ -136,10 +160,10 @@ export function createMixerUI({ store, engine }) {
             el('div', {}, el('div', { class: 'cap' }, 'Engine load'), cpu),
             el('div', {}, el('div', { class: 'cap' }, 'Reverb return'), returnKnob.root),
           ),
+          el('div', { class: 'strip-body mm-fader' },
+            el('div', { class: 'strip-fader' }, fader.root, el('div', { class: 'fader-scale' }))),
+          dbLabel,
         )),
-      el('div', { class: 'strip-body', style: { padding: '8px 14px 4px' } },
-        el('div', { class: 'strip-fader' }, fader.root, el('div', { class: 'fader-scale' }))),
-      dbLabel,
     );
     return { node, meter, lufsM, lufsS, lufsI, truePeak, cpu };
   }

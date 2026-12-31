@@ -80,12 +80,12 @@ export function createToolbar({ store, engine, app }) {
   const btnAudio = el('button', { class: 'btn sm', title: 'Audio settings: device, buffer, sample rate', onclick: () => app.openAudioSettings() }, 'Audio');
   const btnSession = el('button', { class: 'btn sm', title: 'Session: snapshots, cue mixes, journal, delivery', onclick: () => app.openSession() }, 'Session');
 
-  const btnUndo = el('button', { class: 'tb-btn sm', title: 'Undo (Ctrl+Z)', onclick: () => app.undo() }, icon('undo'));
-  const btnRedo = el('button', { class: 'tb-btn sm', title: 'Redo (Ctrl+Shift+Z)', onclick: () => app.redo() }, icon('redo'));
+  const btnUndo = el('button', { class: 'tb-btn sm hide-narrow', title: 'Undo (Ctrl+Z)', onclick: () => app.undo() }, icon('undo'));
+  const btnRedo = el('button', { class: 'tb-btn sm hide-narrow', title: 'Redo (Ctrl+Shift+Z)', onclick: () => app.redo() }, icon('redo'));
   const btnHistory = el('button', { class: 'btn sm hide-narrow', title: 'Undo history', onclick: () => app.showHistory() }, 'History');
 
   const btnSave = el('button', { class: 'btn sm', onclick: () => app.saveProject() }, 'Save');
-  const btnOpen = el('button', { class: 'btn sm', onclick: () => app.openProject() }, 'Open');
+  const btnOpen = el('button', { class: 'btn sm hide-narrow', onclick: () => app.openProject() }, 'Open');
   const btnExport = el('button', { class: 'btn sm active', onclick: () => app.exportMix() }, 'Export');
 
   const cpuFill = el('i');
@@ -104,7 +104,7 @@ export function createToolbar({ store, engine, app }) {
     el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession),
     el('div', { class: 'tb-group' }, btnUndo, btnRedo, btnHistory, btnSave, btnOpen, btnExport),
     el('div', { class: 'tb-sep' }),
-    el('div', { class: 'tb-group' }, el('div', { class: 'cpu-bar', title: 'Audio engine load' }, cpuFill), cpuLabel),
+    el('div', { class: 'tb-group hide-narrow' }, el('div', { class: 'cpu-bar', title: 'Audio engine load' }, cpuFill), cpuLabel),
   );
 
   function refresh() {

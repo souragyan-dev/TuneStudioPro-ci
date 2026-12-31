@@ -44,7 +44,7 @@ export function createEditor({ store, engine, hostEl }) {
 
   const tabButtons = new Map();
   for (const [id, label] of [['clip', 'Clip'], ['midi', 'MIDI'], ['score', 'Score'], ['automation', 'Automation']]) {
-    const btn = el('button', { class: 'btn sm', onclick: () => { tab = id; render(); } }, label);
+    const btn = el('button', { class: 'btn sm', onclick: () => { hostEl.classList.remove('collapsed'); tab = id; render(); } }, label);
     tabButtons.set(id, btn);
     head.append(btn);
   }
@@ -356,7 +356,7 @@ export function createEditor({ store, engine, hostEl }) {
 
   // MIDI canvas interaction
   function attachMidiEvents() {
-    if (midiWrap.dataset.bound === '1') return;
+    if (!midiWrap || midiWrap.dataset.bound === '1') return;
     midiWrap.dataset.bound = '1';
 
     midiWrap.addEventListener('pointerdown', (event) => {

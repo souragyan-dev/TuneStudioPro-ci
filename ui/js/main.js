@@ -13,7 +13,7 @@ import { exportMixdown } from './audio/export.js';
 import {
   ensureBuiltin, mediaRegistry, registerRecording, resampleChannels, registerEntry,
 } from './media.js';
-import { openAudioSettingsDialog, openSessionDialog } from './dialogs.js';
+import { openAudioSettingsDialog, openSessionDialog, openInsertDialog } from './dialogs.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
 } from './projectfile.js';
@@ -363,6 +363,7 @@ const app = {
   openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
   openVoice() { voiceUI?.open(); },
   openVideo() { videoPanel?.toggle(); },
+  openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
   voiceCommand(text) { return voiceUI ? voiceUI.submit(text) : null; },
   openPluginEditor(insertId) {
     if (hostBridge) hostBridge.openPluginEditor(insertId);
@@ -508,7 +509,21 @@ async function buildDemoProject() {
   pad.sends.reverb = 0.25;
   pad.clips.push(createClip({ name: 'Luna Pad Am', source: 'builtin:pad', startTicks: 0, lengthTicks: 16 * TICKS_PER_QUARTER }));
 
-  project.tracks = [drums, pad];
+  const keys = createTrack(2, 'Keys');
+  keys.kind = 'instrument';
+  keys.volumeDb = -8;
+  keys.instrument = { type: 'synth', wave: 'tri', attack: 0.01, sustain: 0.65, release: 0.35, detune: 0.004, level: 0.18 };
+  keys.notes = [];
+  const progression = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [55, 59, 62]]; // Am – G – F – G
+  progression.forEach((chord, bar) => {
+    chord.forEach((pitch) => {
+      keys.notes.push({
+        id: newId('note'), pitch, tick: bar * 4 * TICKS_PER_QUARTER, lengthTicks: 4 * TICKS_PER_QUARTER - 60, velocity: 0.62,
+      });
+    });
+  });
+
+  project.tracks = [drums, pad, keys];
   project.media = [
     { id: 'builtin:loop', name: 'Luna Loop 120', kind: 'builtin', builtinId: 'builtin:loop', category: 'Loops' },
     { id: 'builtin:pad', name: 'Luna Pad Am', kind: 'builtin', builtinId: 'builtin:pad', category: 'Keys' },
@@ -520,16 +535,16 @@ async function offerRecovery() {
   const saved = await readAutosave();
   if (!saved || !saved.project) return;
   const when = new Date(saved.savedAt).toLocaleString();
-  const banner = el('div', { class: 'recovery-banner' },
-    el('span', {}, `Autosave found: "${saved.project.name}" (${when})`),
+  const chip = el('div', { class: 'sb-recovery' },
+    el('span', { class: 'sb-rec-text' }, `Autosave: ${saved.project.name} · ${when}`),
     el('button', {
-      class: 'btn sm',
-      onclick: () => { clearAutosave(); banner.remove(); },
+      class: 'btn sm ghost',
+      onclick: () => { clearAutosave(); chip.remove(); },
     }, 'Discard'),
     el('button', {
       class: 'btn sm active',
       onclick: async () => {
-        banner.remove();
+        chip.remove();
         const project = saved.project;
         await prepareMedia(project);
         await restoreAutosaveMedia(project);
@@ -538,9 +553,9 @@ async function offerRecovery() {
         toast('Autosave restored');
       },
     }, 'Restore'),
-    el('button', { class: 'btn sm ghost', title: 'Keep working without restoring', onclick: () => banner.remove() }, '✕'),
+    el('button', { class: 'btn sm ghost', title: 'Keep working without restoring', onclick: () => chip.remove() }, '✕'),
   );
-  document.body.append(banner);
+  statusEl.append(chip);
 }
 
 async function main() {
@@ -549,10 +564,11 @@ async function main() {
 
   toolbar = createToolbar({ store, engine, app });
   timeline = createTimeline({ store, engine, app });
+  if (window.innerWidth <= 860) timeline.editorEl.classList.add('collapsed');
   editorUI = createEditor({ store, engine, hostEl: timeline.editorEl });
   browserUI = createBrowser({ store, engine, app });
   inspectorUI = createInspector({ store, engine, app });
-  mixerUI = createMixerUI({ store, engine });
+  mixerUI = createMixerUI({ store, engine, app });
   masteringUI = createMasteringView({ store, engine, app });
   analysisUI = createAnalysisView({ store, engine, app });
   routingUI = createRoutingView({ store, engine, app });
