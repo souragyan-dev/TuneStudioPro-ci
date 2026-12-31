@@ -137,6 +137,8 @@ export function createTimeline({ store, engine, app }) {
           },
         }, track.name),
       ),
+      el('div', { class: 'th-meta' },
+        `${fmtDb(track.volumeDb)} dB · ${fmtPan(track.pan)}${track.kind === 'instrument' ? ' · INST' : ''}`),
       el('div', { class: 'th-btns' },
         thumbs.map(([label, kind, on, fn]) => el('button', {
           class: `th-btn ${kind}${on ? ' on' : ''}`,

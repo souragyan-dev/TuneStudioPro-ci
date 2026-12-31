@@ -93,20 +93,28 @@ export function createToolbar({ store, engine, app }) {
   const cpuLabel = el('span', { class: 'readout dim' }, '0%');
   const projName = el('div', { class: 'proj-name', title: 'Click to rename', onclick: () => app.renameProject() }, store.project.name);
 
-  root.append(
-    el('div', { class: 'tb-group' }, btnHome),
-    el('div', { class: 'transport' }, btnPlay, btnStop, btnRec, btnLoop, btnVoice),
-    el('div', { class: 'tb-sep' }),
+  const brand = el('div', { class: 'brand-mark', title: 'Tune Studio Pro' },
+    el('span', { class: 'brand-dot' }), 'TUNE');
+
+  const mainRow = el('div', { class: 'tb-row main' },
+    brand,
+    el('div', { class: 'transport' }, btnHome, btnPlay, btnStop, btnRec, btnLoop, btnVoice),
     el('div', { class: 'display' }, posMain, posSub, tempoCell, sigCell),
-    el('div', { class: 'tb-sep' }),
-    el('div', { class: 'tb-group' }, viewSwitch),
     el('div', { class: 'spacer' }),
-    el('div', { class: 'tb-group' }, projName),
-    el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession),
-    el('div', { class: 'tb-group' }, btnUndo, btnRedo, btnHistory, btnSave, btnOpen, btnExport),
-    el('div', { class: 'tb-sep' }),
-    el('div', { class: 'tb-group hide-narrow' }, el('div', { class: 'cpu-bar', title: 'Audio engine load' }, cpuFill), cpuLabel),
+    el('div', { class: 'tb-group hide-narrow' },
+      el('div', { class: 'cpu-bar', title: 'Audio engine load' }, cpuFill), cpuLabel),
   );
+
+  const subRow = el('div', { class: 'tb-row sub' },
+    viewSwitch,
+    el('div', { class: 'tb-sep' }),
+    el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession),
+    el('div', { class: 'spacer' }),
+    projName,
+    el('div', { class: 'tb-group' }, btnUndo, btnRedo, btnHistory, btnSave, btnOpen, btnExport),
+  );
+
+  root.append(mainRow, subRow);
 
   function refresh() {
     const p = store.project;

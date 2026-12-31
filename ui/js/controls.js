@@ -256,6 +256,13 @@ export class Meter {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#080a0c';
     ctx.fillRect(0, 0, W, H);
+    // faint LED ladder so an idle meter still reads as a professional ladder
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+    const segments = 24;
+    for (let s = 1; s < segments; s++) {
+      const y = Math.round((H * s) / segments);
+      ctx.fillRect(1, y, W - 2, 1);
+    }
 
     const toY = (v) => H - clamp(v, 0, 1.5) * (H / 1.25);
     const barW = W / 2 - 2;
