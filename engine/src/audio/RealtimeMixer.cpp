@@ -410,6 +410,21 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 1;
                 insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
+            else if (slot.type == "tilt")
+            {
+                insert.type = 2;
+                insert.p0 = slot.param0;
+            }
+            else if (slot.type == "gate")
+            {
+                insert.type = 3;
+                insert.p0 = slot.param0; insert.p1 = slot.param1;
+            }
+            else if (slot.type == "delay")
+            {
+                insert.type = 4;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
@@ -625,6 +640,76 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double gain = gainFromDb (insert.env) * makeup;
                 left[i] *= gain;
                 right[i] *= gain;
+            }
+        }
+        else if (insert.type == 2)
+        {
+            const double tiltDb = insert.p0;
+            if (std::fabs (insert.tiltDb - tiltDb) > 1e-9)
+            {
+                const BiquadCoeffs c0 = lowShelf (1000.0, tiltDb, sampleRate);
+                const BiquadCoeffs c1 = highShelf (1000.0, -tiltDb, sampleRate);
+                insert.tiltB0[0] = c0.b0; insert.tiltB1[0] = c0.b1; insert.tiltB2[0] = c0.b2;
+                insert.tiltA1[0] = c0.a1; insert.tiltA2[0] = c0.a2;
+                insert.tiltB0[1] = c1.b0; insert.tiltB1[1] = c1.b1; insert.tiltB2[1] = c1.b2;
+                insert.tiltA1[1] = c1.a1; insert.tiltA2[1] = c1.a2;
+                insert.tiltDb = tiltDb;
+            }
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                double* data = channel == 0 ? left : right;
+                for (int stage = 0; stage < 2; ++stage)
+                {
+                    const double b[3] = { insert.tiltB0[stage], insert.tiltB1[stage], insert.tiltB2[stage] };
+                    const double a[2] = { insert.tiltA1[stage], insert.tiltA2[stage] };
+                    for (int i = 0; i < numFrames; ++i)
+                        data[i] = biquadProcess (insert.z1[stage][channel], insert.z2[stage][channel], b, a, data[i]);
+                }
+            }
+        }
+        else if (insert.type == 3)
+        {
+            const double threshold = insert.p0;
+            const double releaseMs = std::max (5.0, std::min (2000.0, insert.p1));
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
+                const double target = db >= threshold ? 1.0 : 0.0;
+                const double coeff = target > insert.gateGain ? attackCoeff : releaseCoeff;
+                insert.gateGain += (target - insert.gateGain) * coeff;
+                left[i] *= insert.gateGain;
+                right[i] *= insert.gateGain;
+            }
+        }
+        else if (insert.type == 4)
+        {
+            const double timeMs = std::max (1.0, std::min (2000.0, insert.p0));
+            const double feedback = std::max (0.0, std::min (0.95, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const int delaySamples = std::max (1, static_cast<int> (std::lround ((timeMs / 1000.0) * sampleRate)));
+            const int size = std::max (delaySamples + 1, static_cast<int> (sampleRate * 2.1));
+            if (static_cast<int> (insert.delayInL.size()) != size)
+            {
+                insert.delayInL.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInR.assign (static_cast<size_t> (size), 0.0);
+                insert.delayInPos = 0;
+            }
+            for (int i = 0; i < numFrames; ++i)
+            {
+                int readPos = insert.delayInPos - delaySamples;
+                if (readPos < 0)
+                    readPos += size;
+                const double wetL = insert.delayInL[static_cast<size_t> (readPos)];
+                const double wetR = insert.delayInR[static_cast<size_t> (readPos)];
+                const double dryL = left[i], dryR = right[i];
+                insert.delayInL[static_cast<size_t> (insert.delayInPos)] = dryL + wetL * feedback;
+                insert.delayInR[static_cast<size_t> (insert.delayInPos)] = dryR + wetR * feedback;
+                insert.delayInPos = (insert.delayInPos + 1) % size;
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
             }
         }
     }

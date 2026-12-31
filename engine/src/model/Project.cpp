@@ -144,6 +144,37 @@ PluginSlot slotFromJson (const Value& v)
     slot.param0 = readDouble (v, "param0", 0.0);
     slot.param1 = readDouble (v, "param1", 0.0);
     slot.param2 = readDouble (v, "param2", 0.0);
+    if (const auto* params = v.find ("params"); params != nullptr && params->isObject())
+    {
+        // The web UI stores named parameters; map them onto the three slot params.
+        if (slot.type == "eq")
+        {
+            slot.param0 = readDouble (*params, "lowDb", slot.param0);
+            slot.param1 = readDouble (*params, "midDb", slot.param1);
+            slot.param2 = readDouble (*params, "highDb", slot.param2);
+        }
+        else if (slot.type == "comp")
+        {
+            slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
+            slot.param1 = readDouble (*params, "ratio", slot.param1);
+            slot.param2 = readDouble (*params, "makeupDb", slot.param2);
+        }
+        else if (slot.type == "gate")
+        {
+            slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
+            slot.param1 = readDouble (*params, "releaseMs", slot.param1);
+        }
+        else if (slot.type == "tilt")
+        {
+            slot.param0 = readDouble (*params, "tiltDb", slot.param0);
+        }
+        else if (slot.type == "delay")
+        {
+            slot.param0 = readDouble (*params, "timeMs", slot.param0);
+            slot.param1 = readDouble (*params, "feedback", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+    }
     return slot;
 }
 

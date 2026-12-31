@@ -468,6 +468,18 @@ const INSERT_PARAM_DEFS = {
     ['ratio', 'Ratio', 1, 20, 4, (v) => `${v.toFixed(1)}:1`],
     ['makeupDb', 'Makeup', 0, 24, 0, (v) => `+${v.toFixed(1)} dB`],
   ],
+  gate: [
+    ['thresholdDb', 'Threshold', -70, 0, -40, (v) => `${fmtDb(v)} dB`],
+    ['releaseMs', 'Release', 5, 1000, 150, (v) => `${Math.round(v)} ms`],
+  ],
+  tilt: [
+    ['tiltDb', 'Tilt (bass ↔ treble)', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
+  ],
+  delay: [
+    ['timeMs', 'Time', 1, 2000, 250, (v) => `${Math.round(v)} ms`],
+    ['feedback', 'Feedback', 0, 0.95, 0.35, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
+  ],
 };
 
 /** Opens the plugin window for an internal insert (real DSP parameters). */

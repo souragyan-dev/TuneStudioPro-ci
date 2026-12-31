@@ -116,11 +116,17 @@ private:
 
     struct Insert
     {
-        int type = 0;          // 0 = EQ, 1 = compressor
+        int type = 0;          // 0 = EQ, 1 = compressor, 2 = tilt EQ, 3 = gate, 4 = delay
         bool bypassed = false;
         double p0 = 0.0, p1 = 0.0, p2 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
         double z1[3][2], z2[3][2];             // three biquad stages, two channels
         double env = 0.0;
+        double gateGain = 1.0;
+        double tiltDb = 1e9;
+        double tiltB0[2] = { 1.0, 1.0 }, tiltB1[2] = { 0.0, 0.0 }, tiltB2[2] = { 0.0, 0.0 };
+        double tiltA1[2] = { 0.0, 0.0 }, tiltA2[2] = { 0.0, 0.0 };
+        std::vector<double> delayInL, delayInR;
+        int delayInPos = 0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)

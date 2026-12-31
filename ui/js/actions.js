@@ -250,6 +250,9 @@ export function addInsert(store, trackId, type) {
   const presets = {
     eq: { name: 'Tune EQ', params: { lowDb: 0, midDb: 0, highDb: 0 } },
     comp: { name: 'Tune Comp', params: { thresholdDb: -18, ratio: 4, makeupDb: 0 } },
+    gate: { name: 'Tune Gate', params: { thresholdDb: -40, releaseMs: 150 } },
+    tilt: { name: 'Tune Tilt EQ', params: { tiltDb: 0 } },
+    delay: { name: 'Tune Delay', params: { timeMs: 250, feedback: 0.35, mix: 0.25 } },
   };
   const preset = presets[type];
   if (!preset) return;

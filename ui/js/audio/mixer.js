@@ -227,6 +227,31 @@ function createInsertState(slot, sr) {
       releaseCoeff: 1 - Math.exp(-1 / (0.12 * sr)),
     };
   }
+  if (slot.type === 'gate') {
+    return {
+      type: 'gate',
+      env: 1,
+      attackCoeff: 1 - Math.exp(-1 / (0.001 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.15 * sr)),
+    };
+  }
+  if (slot.type === 'tilt') {
+    return {
+      type: 'tilt',
+      low: [new Biquad(), new Biquad()],
+      high: [new Biquad(), new Biquad()],
+      applied: null,
+    };
+  }
+  if (slot.type === 'delay') {
+    const size = Math.round(sr * 2.1);
+    return {
+      type: 'delay',
+      bufL: new Float32Array(size),
+      bufR: new Float32Array(size),
+      pos: 0,
+    };
+  }
   return { type: 'passthrough' };
 }
 
@@ -604,6 +629,53 @@ export class Mixer {
             const gain = dbToGain(state.env) * makeup;
             trackL[i] *= gain;
             trackR[i] *= gain;
+          }
+        } else if (state.type === 'gate') {
+          const params = insert.slot.params || {};
+          const threshold = params.thresholdDb ?? -40;
+          const releaseMs = Math.max(5, Math.min(2000, params.releaseMs ?? 150));
+          state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
+          for (let i = 0; i < frames; i++) {
+            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
+            const target = db >= threshold ? 1 : 0;
+            const coeff = target > state.env ? state.attackCoeff : state.releaseCoeff;
+            state.env += (target - state.env) * coeff;
+            trackL[i] *= state.env;
+            trackR[i] *= state.env;
+          }
+        } else if (state.type === 'tilt') {
+          const params = insert.slot.params || {};
+          const tiltDb = params.tiltDb ?? 0;
+          if (!state.applied || state.applied !== tiltDb) {
+            for (let c = 0; c < 2; c++) {
+              state.low[c].setLowShelf(1000, tiltDb, sr);
+              state.high[c].setHighShelf(1000, -tiltDb, sr);
+            }
+            state.applied = tiltDb;
+          }
+          for (let i = 0; i < frames; i++) {
+            trackL[i] = state.high[0].process(state.low[0].process(trackL[i]));
+            trackR[i] = state.high[1].process(state.low[1].process(trackR[i]));
+          }
+        } else if (state.type === 'delay') {
+          const params = insert.slot.params || {};
+          const timeMs = Math.max(1, Math.min(2000, params.timeMs ?? 250));
+          const feedback = Math.max(0, Math.min(0.95, params.feedback ?? 0.35));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          const delaySamples = Math.max(1, Math.round((timeMs / 1000) * sr));
+          const size = state.bufL.length;
+          for (let i = 0; i < frames; i++) {
+            const readPos = (state.pos - delaySamples + size) % size;
+            const wetL = state.bufL[readPos];
+            const wetR = state.bufR[readPos];
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.bufL[state.pos] = dryL + wetL * feedback;
+            state.bufR[state.pos] = dryR + wetR * feedback;
+            state.pos = (state.pos + 1) % size;
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
           }
         }
       }

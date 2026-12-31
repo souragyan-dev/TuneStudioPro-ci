@@ -262,3 +262,75 @@ TEST (realtime_mixer_input_gain_phase_and_highpass)
     CHECK (peak > 0.005f);
     CHECK (peak < 0.6f * 0.5f * kCenter);
 }
+
+
+TEST (realtime_mixer_tilt_gate_and_delay_inserts)
+{
+    // Gate: a −40 dB threshold closes on a quiet −50 dB DC signal
+    Project gateProject = makePlaybackProject();
+    Track gt;
+    gt.name = "quiet";
+    PluginSlot gateSlot;
+    gateSlot.type = "gate"; gateSlot.param0 = -30.0; gateSlot.param1 = 20.0;
+    gt.inserts.push_back (gateSlot);
+    Clip gc; gc.source = "quiet"; gc.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    gt.clips.push_back (gc);
+    gateProject.tracks.push_back (gt);
+
+    RealtimeMixer mixer;
+    mixer.prepare (gateProject.sampleRate);
+    mixer.setSource ("quiet", std::make_shared<const AudioBuffer> (makeConst (1, 24000, 0.00316f))); // −50 dB
+    mixer.setProject (gateProject);
+
+    const int block = 512;
+    const int total = 24000;
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+    auto runAll = [&]
+    {
+        std::fill (left.begin(), left.end(), 0.0f);
+        std::fill (right.begin(), right.end(), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+    runAll();
+    float gateTail = 0.0f;
+    for (int i = total - 2000; i < total; ++i)
+        gateTail = std::max (gateTail, std::fabs (left[i]));
+    CHECK (gateTail < 0.00316f * kCenter * 0.2f); // closed far below the open level
+
+    // Tilt EQ: +12 dB tilt lifts DC, cuts 8 kHz
+    Project tiltProject = makePlaybackProject();
+    Track tt;
+    tt.name = "tilt";
+    PluginSlot tiltSlot;
+    tiltSlot.type = "tilt"; tiltSlot.param0 = 12.0;
+    tt.inserts.push_back (tiltSlot);
+    Clip tc; tc.source = "low"; tc.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    tt.clips.push_back (tc);
+    tiltProject.tracks.push_back (tt);
+    mixer.setSource ("low", std::make_shared<const AudioBuffer> (makeConst (1, 24000, 0.1f)));
+    mixer.setProject (tiltProject);
+    runAll();
+    CHECK_NEAR (left[total - 1], 0.1 * std::pow (10.0, 12.0 / 20.0) * kCenter, 5e-3);
+
+    // Delay: 1/2 mix at 100 ms rings after a short burst
+    Project delayProject = makePlaybackProject();
+    Track dt;
+    dt.name = "delay";
+    PluginSlot delaySlot;
+    delaySlot.type = "delay"; delaySlot.param0 = 100.0; delaySlot.param1 = 0.0; delaySlot.param2 = 1.0;
+    dt.inserts.push_back (delaySlot);
+    Clip dc; dc.source = "burst"; dc.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    dt.clips.push_back (dc);
+    delayProject.tracks.push_back (dt);
+    AudioBuffer burst (1, 48000);
+    for (int i = 0; i < 4800; ++i)
+        burst.channel (0)[i] = 0.25f;
+    mixer.setSource ("burst", std::make_shared<const AudioBuffer> (burst));
+    mixer.setProject (delayProject);
+    std::vector<float> dl (48000, 0.0f), dr (48000, 0.0f);
+    for (int pos = 0; pos < 48000; pos += block)
+        mixer.processBlock (pos, std::min (block, 48000 - pos), dl.data() + pos, dr.data() + pos);
+    CHECK (std::fabs (dl[1000]) < 1e-4f);                                  // dry burst is muted (mix 100%)
+    CHECK_NEAR (dl[4800 + 200], 0.25 * kCenter, 1e-3);                      // echo arrives 100 ms later
+}

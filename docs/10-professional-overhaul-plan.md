@@ -55,3 +55,13 @@
 - UI: در هر نوار میکسر یک ردیف «INPUT» با نوب GAIN، نوب HPF (منحنی لگاریتمی ۲۰ تا ۴۰۰Hz) و دکمهٔ Ø اضافه شد؛ در Inspector هم فیلدهای In Gain، HPF و دکمهٔ Ø Phase قرار گرفت. همه از طریق Undo ثبت می‌شوند و حین درگ زنده اعمال می‌شوند.
 - تست JS: +۶dB روی DC ۰٫۲۵ → ۰٫۳۵۳ (۲×۰٫۷۰۷)؛ Phase → ‎−۰٫۱۷۷؛ سینوس ۵۰Hz با HPF ۲۰۰Hz → پیک ۰٫۰۲۲ (‎≈−۲۴dB) ✓. UI: ۳ ردیف INPUT با ۶ نوب و ۳ دکمهٔ Ø ✓.
 - تست C++ جدید: `realtime_mixer_input_gain_phase_and_highpass` (همان سه بررسی) اضافه شد و در CI core اجرا می‌شود.
+
+
+### شروع بستهٔ پلاگین‌های داخلی (تیکت bc962dca) — دستهٔ اول: Gate، Tilt EQ، Delay
+- **Tune Gate**: گیت با Threshold و Release؛ وقتی پیک زیر آستانه باشد با زمان آزادسازی نرم بسته می‌شود (attack 1ms ثابت).
+- **Tune Tilt EQ**: شیب تن‌بالانس حول ۱kHz با دو شلف (lowShelf +1×tilt، highShelf −1×tilt) — معادل +tilt در بیس و −tilt در تریبل.
+- **Tune Delay**: دیلی استریو با Time (۱ تا ۲۰۰۰ms)، Feedback (تا ۰٫۹۵) و Mix؛ بافر ۲٫۱ ثانیه‌ای برای هر کانال.
+- هر سه با DSP واقعی در **هر دو موتور JS و C++** پیاده شدند؛ در `Project.cpp` هم نگاشت پارامترهای نام‌دار رابط وب (`params`) به سه پارامتر موتور اضافه شد (این یک باگ قدیمی برای EQ/Comp در موتور نیتیو را هم رفع می‌کند). در Inspector دکمه‌های «+ Gate»، «+ Tilt»، «+ Delay» اضافه شد و پنجرهٔ هر پلاگین داخلی نوب‌های خودش را نشان می‌دهد.
+- تست JS: گیت روی ‎−۵۰dB با آستانهٔ ‎−۳۰dB → دم به ۰؛ Tilt ‎+۱۲dB روی DC → ۰٫۲۸۲؛ Delay با ۱۰۰ms و Mix=۱۰۰٪ → خشک صفر و اکو ۰٫۱۷۷ در ۱۰۰ms بعد ✓. پنجرهٔ Tune Delay با ۳ نوب Time/Feedback/Mix باز شد ✓.
+- تست C++ جدید: `realtime_mixer_tilt_gate_and_delay_inserts` (همان سه بررسی) اضافه شد.
+- باقی‌ماندهٔ تیکت پلاگین‌ها برای نوبت‌های بعد: مولتی‌بند، De-Esser، Expander، Transient Shaper، Dynamic/Linear-phase/Tilt بیشتر، Plate/Spring، Stereo Delay، Chorus/Flanger/Phaser، Distortion، Bit Crusher، Pitch Shifter.
