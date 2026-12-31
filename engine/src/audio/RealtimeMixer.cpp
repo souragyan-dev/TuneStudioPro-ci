@@ -415,6 +415,9 @@ void RealtimeMixer::setProject (const Project& project)
 {
     const double bpm = project.tempo.bpm > 0.0 ? project.tempo.bpm : 120.0;
     ticksPerSample = (bpm * kTicksPerQuarter) / (sampleRate * 60.0);
+    referenceHz = project.tuning.referenceHz > 0.0 ? project.tuning.referenceHz : 440.0;
+    for (int i = 0; i < 12; ++i)
+        tuningOffsets[i] = project.tuning.offsets[i];
     masterVolume = gainFromDb (project.master.volumeDb);
     smoothMaster = -1.0;
     anySolo = false;
@@ -461,6 +464,7 @@ void RealtimeMixer::setProject (const Project& project)
             note.velocity = n.velocity;
             note.startSample = ticksToSampleCount (n.tick, bpm, sampleRate);
             note.endSample = ticksToSampleCount (n.tick + n.lengthTicks, bpm, sampleRate);
+            note.cents = n.cents;
             track.notes.push_back (note);
         }
 
@@ -706,6 +710,8 @@ void RealtimeMixer::renderNote (const Track& track, const Note& note, std::int64
 {
     const double sr = sampleRate;
     const double velocity = note.velocity;
+    const int pitchClass = ((note.pitch % 12) + 12) % 12;
+    const double cents = tuningOffsets[pitchClass] + std::max (-100.0, std::min (100.0, note.cents));
 
     if (track.isInstrument && track.sampler != nullptr)
     {
@@ -715,7 +721,7 @@ void RealtimeMixer::renderNote (const Track& track, const Note& note, std::int64
         const float* sL = source.channel (0);
         const float* sR = source.numChannels() > 1 ? source.channel (1) : sL;
         const int srcLen = source.numSamples();
-        const double rate = std::pow (2.0, static_cast<double> (note.pitch - track.samplerRootPitch) / 12.0);
+        const double rate = std::pow (2.0, (static_cast<double> (note.pitch - track.samplerRootPitch) + cents / 100.0) / 12.0);
         const double gain = velocity * 0.9;
         for (std::int64_t p = from; p < to; ++p)
         {
@@ -738,7 +744,7 @@ void RealtimeMixer::renderNote (const Track& track, const Note& note, std::int64
     const double sustain = std::max (0.0, std::min (1.0, track.sustain));
     const double release = std::max (0.005, track.release);
     const double detune = track.detune;
-    const double frequency = 440.0 * std::pow (2.0, static_cast<double> (note.pitch - 69) / 12.0);
+    const double frequency = referenceHz * std::pow (2.0, (static_cast<double> (note.pitch - 69) + cents / 100.0) / 12.0);
     const double level = track.level * velocity;
     const std::int64_t endSample = note.endSample;
 

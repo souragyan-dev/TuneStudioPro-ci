@@ -686,3 +686,72 @@ TEST (realtime_mixer_dyneq_lineareq_spring_and_insert_automation)
         CHECK_NEAR (left[total - 1], 0.25 * std::pow (10.0, 12.0 / 20.0) * kCenter, 5e-3);
     }
 }
+
+TEST (realtime_mixer_microtonal_tuning)
+{
+    const int block = 512;
+    const int total = 48000;
+    const double twoPi = 6.283185307179586;
+
+    auto renderNoteAt = [&] (double referenceHz, double aOffset, double noteCents)
+    {
+        Project project = makePlaybackProject();
+        project.tuning.referenceHz = referenceHz;
+        for (int i = 0; i < 12; ++i)
+            project.tuning.offsets[i] = 0.0;
+        project.tuning.offsets[9] = aOffset; // A (pitch class 9)
+        Track track;
+        track.kind = TrackKind::Instrument;
+        track.instrument.wave = "sine";
+        track.instrument.level = 0.5;
+        track.instrument.detune = 0.001;
+        Note note;
+        note.pitch = 69; // A4
+        note.cents = noteCents;
+        note.velocity = 1.0;
+        note.tick = 0;
+        note.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+        track.notes.push_back (note);
+        project.tracks.push_back (track);
+
+        RealtimeMixer mixer;
+        mixer.prepare (project.sampleRate);
+        mixer.setProject (project);
+        std::vector<float> left (total, 0.0f), right (total, 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+        return left;
+    };
+
+    auto energyAt = [&] (const std::vector<float>& data, double freq)
+    {
+        const double w = twoPi * freq / 48000.0;
+        const double c = 2.0 * std::cos (w);
+        double s1 = 0.0, s2 = 0.0;
+        for (int i = 8000; i < 16384; ++i)
+        {
+            const double s0 = data[static_cast<size_t> (i)] + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        return s1 * s1 + s2 * s2 - c * s1 * s2;
+    };
+
+    // standard 12-TET A4 = 440 Hz
+    const auto plain = renderNoteAt (440.0, 0.0, 0.0);
+    CHECK (energyAt (plain, 440.0) > 10.0 * energyAt (plain, 452.89));
+
+    // sori +50 cents on A: 440 * 2^(50/1200) = 452.89 Hz
+    const double sharp = 440.0 * std::pow (2.0, 50.0 / 1200.0);
+    const auto sori = renderNoteAt (440.0, 50.0, 0.0);
+    CHECK (energyAt (sori, sharp) > 10.0 * energyAt (sori, 440.0));
+
+    // per-note bend −50 cents: 427.47 Hz even in 12-TET
+    const double flat = 440.0 * std::pow (2.0, -50.0 / 1200.0);
+    const auto bent = renderNoteAt (440.0, 0.0, -50.0);
+    CHECK (energyAt (bent, flat) > 10.0 * energyAt (bent, 440.0));
+
+    // baroque reference pitch A4 = 432 Hz
+    const auto baroque = renderNoteAt (432.0, 0.0, 0.0);
+    CHECK (energyAt (baroque, 432.0) > 10.0 * energyAt (baroque, 440.0));
+}

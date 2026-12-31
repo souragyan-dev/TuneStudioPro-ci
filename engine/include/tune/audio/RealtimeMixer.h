@@ -112,6 +112,7 @@ private:
         int pitch = 60;
         double velocity = 0.8;
         std::int64_t startSample = 0, endSample = 0;
+        double cents = 0.0; ///< per-note microtonal pitch bend
     };
 
     struct Insert
@@ -221,6 +222,8 @@ private:
 
     double sampleRate = 48000.0;
     double ticksPerSample = 960.0 / (48000.0 * 0.5);
+    double referenceHz = 440.0;
+    double tuningOffsets[12] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     std::map<std::string, std::shared_ptr<const AudioBuffer>> sources;
     std::vector<Track> tracks;
     bool anySolo = false;

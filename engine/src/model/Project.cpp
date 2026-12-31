@@ -351,7 +351,8 @@ Value noteToJson (const Note& note)
         .set ("pitch", Value::number (note.pitch))
         .set ("velocity", Value::number (note.velocity))
         .set ("tick", Value::number (static_cast<double> (note.tick)))
-        .set ("lengthTicks", Value::number (static_cast<double> (note.lengthTicks)));
+        .set ("lengthTicks", Value::number (static_cast<double> (note.lengthTicks)))
+        .set ("cents", Value::number (note.cents));
 }
 
 Note noteFromJson (const Value& v)
@@ -361,6 +362,7 @@ Note noteFromJson (const Value& v)
     note.velocity = readDouble (v, "velocity", 0.8);
     note.tick = static_cast<Tick> (readDouble (v, "tick", 0.0));
     note.lengthTicks = static_cast<Tick> (readDouble (v, "lengthTicks", 240.0));
+    note.cents = std::max (-100.0, std::min (100.0, readDouble (v, "cents", 0.0)));
     return note;
 }
 
@@ -410,6 +412,17 @@ std::string projectToJson (const Project& project)
     master.set ("volumeDb", Value::number (project.master.volumeDb))
           .set ("reverbReturnDb", Value::number (project.master.reverbReturnDb));
     root.set ("master", std::move (master));
+
+    auto tuning = Value::object();
+    auto offsets = Value::array();
+    for (int i = 0; i < 12; ++i)
+        offsets.append (Value::number (project.tuning.offsets[i]));
+    tuning.set ("system", Value::string (project.tuning.system))
+          .set ("name", Value::string (project.tuning.name))
+          .set ("referenceHz", Value::number (project.tuning.referenceHz))
+          .set ("bendRange", Value::number (project.tuning.bendRange))
+          .set ("offsets", std::move (offsets));
+    root.set ("tuning", std::move (tuning));
 
     auto tracks = Value::array();
     for (const auto& track : project.tracks)
@@ -498,6 +511,20 @@ std::optional<Project> projectFromJson (const std::string& text)
     {
         project.master.volumeDb = readDouble (*master, "volumeDb", 0.0);
         project.master.reverbReturnDb = readDouble (*master, "reverbReturnDb", -8.0);
+    }
+
+    if (const auto* tuning = root.find ("tuning"); tuning != nullptr && tuning->isObject())
+    {
+        project.tuning.system = readString (*tuning, "system", "12tet");
+        project.tuning.name = readString (*tuning, "name", "12-TET (standard)");
+        project.tuning.referenceHz = std::max (400.0, std::min (480.0, readDouble (*tuning, "referenceHz", 440.0)));
+        project.tuning.bendRange = std::max (0.5, std::min (24.0, readDouble (*tuning, "bendRange", 2.0)));
+        if (const auto* offsets = tuning->find ("offsets"); offsets != nullptr && offsets->isArray())
+        {
+            const auto& items = offsets->items();
+            for (size_t i = 0; i < 12 && i < items.size(); ++i)
+                project.tuning.offsets[i] = std::max (-100.0, std::min (100.0, items[i].asNumber (0.0)));
+        }
     }
 
     if (const auto* tracks = root.find ("tracks"); tracks != nullptr && tracks->isArray())

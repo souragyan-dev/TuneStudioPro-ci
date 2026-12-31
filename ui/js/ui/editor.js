@@ -10,6 +10,8 @@ import { PROCESSES } from '../audio/processing.js';
 import { toMusicXml, fromMusicXml, scoreText, buildPrintableScoreHtml } from '../musicxml.js';
 import { downloadBytes } from '../audio/wav.js';
 import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
+import { normalizeTuning } from '../tuning.js';
+import { openTuningDialog } from './tuningdialog.js';
 
 const AUTOMATION_MODES = [
   ['read', 'Read'], ['touch', 'Touch'], ['latch', 'Latch'], ['write', 'Write'], ['off', 'Off'],
@@ -31,6 +33,8 @@ export function createEditor({ store, engine, hostEl }) {
   let midiGridSteps = 4;       // note length in grid units for new notes (1 = grid)
   let midiGridTicks = TICKS_PER_QUARTER / 4;
   let midiVelocity = 0.8;
+  let midiCents = 0;
+  let midiCentsInput = null;
   let midiOctave = 4;
   let midiSelectedNoteId = null;
   let midiPreview = null;
@@ -235,6 +239,14 @@ export function createEditor({ store, engine, hostEl }) {
       ctx.globalAlpha = 0.4 + 0.6 * (note.velocity ?? 0.8);
       ctx.fillRect(x, y + 1, width, Math.max(2, rowH - 2));
       ctx.globalAlpha = 1;
+      if (note.cents) {
+        ctx.fillStyle = '#1a1206';
+        ctx.fillRect(x + 1, y + 1, 2, Math.max(2, rowH - 2));
+        if (width > 30) {
+          ctx.font = '9px system-ui, sans-serif';
+          ctx.fillText(`${note.cents > 0 ? '+' : ''}${note.cents}¢`, x + 5, y + rowH - 3);
+        }
+      }
     }
   }
 
@@ -300,6 +312,26 @@ export function createEditor({ store, engine, hostEl }) {
       oninput: (e) => { midiVelocity = Number(e.target.value); },
     });
 
+    const tuning = normalizeTuning(store.project.tuning);
+    const centsSlider = el('input', {
+      type: 'range', min: '-100', max: '100', step: '5', value: String(midiCents), style: { width: '64px' },
+      title: 'Per-note pitch bend in cents',
+      oninput: (e) => {
+        midiCents = Number(e.target.value);
+        const selected = (track.notes || []).find((n) => n.id === midiSelectedNoteId);
+        if (selected) actions.updateNote(store, track.id, selected.id, { cents: midiCents }, 'Note cents');
+      },
+    });
+    midiCentsInput = centsSlider;
+    const centsReadout = el('span', { class: 'readout dim' }, `${midiCents > 0 ? '+' : ''}${midiCents}¢`);
+    centsSlider.addEventListener('input', () => { centsReadout.textContent = `${midiCents > 0 ? '+' : ''}${midiCents}¢`; });
+    const selectedNote = (track.notes || []).find((n) => n.id === midiSelectedNoteId);
+    if (selectedNote) {
+      midiCents = selectedNote.cents ?? 0;
+      centsSlider.value = String(midiCents);
+      centsReadout.textContent = `${midiCents > 0 ? '+' : ''}${midiCents}¢`;
+    }
+
     const instrumentLabel = track.instrument?.type === 'sampler' ? 'Sampler' : `Synth · ${track.instrument?.wave || 'saw'}`;
 
     // on-screen keyboard (one octave + the C above, plus octave buttons)
@@ -345,14 +377,19 @@ export function createEditor({ store, engine, hostEl }) {
         el('span', { class: 'mini-label' }, `${track.name} · ${instrumentLabel}`),
         gridSelect, lengthSelect,
         el('span', { class: 'mini-label' }, 'Velocity'), velocitySlider,
+        el('span', { class: 'mini-label' }, 'Cents'), centsSlider, centsReadout,
         el('button', { class: 'btn sm', onclick: () => actions.quantizeNotes(store, track.id, midiGridTicks) }, 'Quantize'),
+        el('button', {
+          class: 'btn sm', title: 'Tuning & microtonal',
+          onclick: () => openTuningDialog({ store, engine }),
+        }, `Tuning · ${tuning.name}`),
         el('span', { style: { flex: '1' } }),
         el('div', { class: 'midi-keys-row' }, keysEl),
       ),
       midiWrap,
     );
     requestAnimationFrame(drawMidi);
-    hint.textContent = 'Click to add a note · drag to move · drag the right edge to resize · double-click to delete';
+    hint.textContent = 'Click to add a note · drag to move · drag the right edge to resize · double-click to delete · Cents bends the selected note';
   }
 
   // MIDI canvas interaction
@@ -376,6 +413,8 @@ export function createEditor({ store, engine, hostEl }) {
       const hit = hitNote(track, event);
       if (hit) {
         midiSelectedNoteId = hit.note.id;
+        midiCents = hit.note.cents ?? 0;
+        if (midiCentsInput) midiCentsInput.value = String(midiCents);
         midiDrag = {
           mode: hit.onRightEdge ? 'resize' : 'move',
           trackId: track.id,
@@ -389,7 +428,7 @@ export function createEditor({ store, engine, hostEl }) {
         setTimeout(() => engine.noteOff(track.id, hit.note.pitch), 160);
       } else {
         const tick = store.snapTick(cell.tick);
-        const note = actions.createNote({ tick, pitch: cell.pitch, lengthTicks: midiGridTicks * midiGridSteps, velocity: midiVelocity });
+        const note = actions.createNote({ tick, pitch: cell.pitch, lengthTicks: midiGridTicks * midiGridSteps, velocity: midiVelocity, cents: midiCents });
         midiSelectedNoteId = note.id;
         actions.addNote(store, track.id, note);
         midiDrag = {

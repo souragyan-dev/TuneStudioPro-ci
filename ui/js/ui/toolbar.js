@@ -80,6 +80,7 @@ export function createToolbar({ store, engine, app }) {
   const btnInspector = el('button', { class: 'btn sm', title: 'Inspector panel', onclick: () => app.togglePanel('inspector') }, 'Inspector');
   const btnAudio = el('button', { class: 'btn sm', title: 'Audio settings: device, buffer, sample rate', onclick: () => app.openAudioSettings() }, 'Audio');
   const btnSession = el('button', { class: 'btn sm', title: 'Session: snapshots, cue mixes, journal, delivery', onclick: () => app.openSession() }, 'Session');
+  const btnTuning = el('button', { class: 'btn sm', title: 'Tuning & microtonal: quarter-tone, koron/sori, custom', onclick: () => app.openTuning() }, 'Tuning');
 
   const btnUndo = el('button', { class: 'tb-btn sm hide-narrow', title: 'Undo (Ctrl+Z)', onclick: () => app.undo() }, icon('undo'));
   const btnRedo = el('button', { class: 'tb-btn sm hide-narrow', title: 'Redo (Ctrl+Shift+Z)', onclick: () => app.redo() }, icon('redo'));
@@ -108,7 +109,7 @@ export function createToolbar({ store, engine, app }) {
   const subRow = el('div', { class: 'tb-row sub' },
     viewSwitch,
     el('div', { class: 'tb-sep' }),
-    el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession),
+    el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession, btnTuning),
     el('div', { class: 'spacer' }),
     projName,
     el('div', { class: 'tb-group' }, btnUndo, btnRedo, btnHistory, btnSave, btnOpen, btnExport),

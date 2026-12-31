@@ -40,6 +40,7 @@ export function createProject(name = 'Untitled') {
     tempo: { bpm: 120, timeNumerator: 4, timeDenominator: 4 },
     loop: { enabled: false, startTicks: 0, endTicks: 4 * TICKS_PER_QUARTER },
     master: { volumeDb: 0, reverbReturnDb: -8, limiter: false, ceilingDb: -0.3, dither: true },
+    tuning: { system: '12tet', name: '12-TET (standard)', referenceHz: 440, bendRange: 2, offsets: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
     metadata: { title: '', artist: '', album: '', year: '', comment: '', isrc: '' },
     media: [],
     tracks: [],

@@ -580,6 +580,20 @@
 .midi-key.black { background: linear-gradient(180deg, #2c3038, #15181c); color: #cfc7b6; }
 .midi-key:active { background: linear-gradient(180deg, #f6c27a, #e3a455); color: #201607; }
 
+/* microtonal tuning dialog */
+.tuning-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+.tuning-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tuning-keys { display: flex; flex-wrap: wrap; gap: 3px; }
+.tuning-key {
+  height: 34px; min-width: 44px; padding: 0 4px;
+  border-radius: 4px; border: 1px solid #3a3f48;
+  background: linear-gradient(180deg, #e8e1d1, #c8c1b1);
+  color: #1b1d20; font-size: 9px; font-weight: 600;
+  touch-action: none; user-select: none;
+}
+.tuning-key.black { background: linear-gradient(180deg, #2c3038, #15181c); color: #cfc7b6; }
+.tuning-key:active { background: linear-gradient(180deg, #f6c27a, #e3a455); color: #201607; }
+
 .take-lane { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 
 .lanes-holder { position: relative; }

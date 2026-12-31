@@ -14,6 +14,7 @@ import {
   ensureBuiltin, mediaRegistry, registerRecording, resampleChannels, registerEntry,
 } from './media.js';
 import { openAudioSettingsDialog, openSessionDialog, openInsertDialog } from './dialogs.js';
+import { openTuningDialog } from './ui/tuningdialog.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
 } from './projectfile.js';
@@ -361,6 +362,7 @@ const app = {
   zoom(direction) { timeline?.zoom(direction); },
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
   openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
+  openTuning() { openTuningDialog({ store, engine }); },
   openVoice() { voiceUI?.open(); },
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },

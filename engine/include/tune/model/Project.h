@@ -40,6 +40,17 @@ struct Note
     double velocity = 0.8;
     Tick tick = 0;
     Tick lengthTicks = 240;
+    double cents = 0.0; ///< per-note microtonal pitch bend (−100…+100)
+};
+
+/** Microtonal tuning of the project: per pitch-class cent offsets + reference pitch. */
+struct Tuning
+{
+    std::string system = "12tet";
+    std::string name = "12-TET (standard)";
+    double referenceHz = 440.0;
+    double bendRange = 2.0;
+    double offsets[12] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 };
 
 /** The built-in instrument of an instrument track. */
@@ -121,6 +132,7 @@ struct Project
     double sampleRate = kDefaultSampleRate;
     TempoMap tempo;
     Master master;
+    Tuning tuning;
     std::vector<Track> tracks;
 
     /** Musical end of the project: the end of the last clip or note (0 for an empty project). */

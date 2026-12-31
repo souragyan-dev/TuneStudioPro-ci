@@ -462,7 +462,15 @@ export function createNote(fields = {}) {
     tick: Math.max(0, Math.round(fields.tick ?? 0)),
     lengthTicks: Math.max(30, Math.round(fields.lengthTicks ?? 240)),
     velocity: Math.max(0.05, Math.min(1, fields.velocity ?? 0.8)),
+    cents: Math.max(-100, Math.min(100, Math.round(fields.cents ?? 0))),
   };
+}
+
+/** Updates the project tuning (preset, custom offsets, reference pitch, bend range). */
+export function setTuning(store, patch, label = 'Tuning') {
+  store.do(label, (draft) => {
+    draft.tuning = { ...(draft.tuning || {}), ...patch };
+  });
 }
 
 export function addNote(store, trackId, note) {

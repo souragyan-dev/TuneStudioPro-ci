@@ -237,6 +237,21 @@ export function envelopeAt(points, u) {
   return last.gain;
 }
 
+// microtonal tuning: per pitch-class cent offsets plus a reference pitch
+function normalizeTuning(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const offsets = new Array(12).fill(0);
+  if (Array.isArray(source.offsets)) {
+    for (let i = 0; i < 12; i++) {
+      const value = Number(source.offsets[i]);
+      offsets[i] = Number.isFinite(value) ? Math.max(-100, Math.min(100, value)) : 0;
+    }
+  }
+  const referenceHz = Number.isFinite(Number(source.referenceHz)) && Number(source.referenceHz) >= 400
+    ? Number(source.referenceHz) : 440;
+  return { referenceHz, offsets };
+}
+
 // ── inserts ───────────────────────────────────────────────────────────────
 function createInsertState(slot, sr) {
   if (slot.type === 'eq') {
@@ -473,16 +488,18 @@ function waveValue(wave, phase) {
   return 2 * t - 1;
 }
 
-function renderNote(track, note, from, to, startSample, L, R, sr) {
+function renderNote(track, note, from, to, startSample, L, R, sr, tuning) {
   const pitch = note.pitch;
   const velocity = note.velocity ?? 0.8;
+  const pc = ((pitch % 12) + 12) % 12;
+  const cents = (tuning ? tuning.offsets[pc] : 0) + (note.cents || 0);
   const endSample = Math.min(note.endSample ?? Infinity, note.startSample + sr * 30);
 
   if (track.instrument.type === 'sampler') {
     const source = track.sampler;
     if (!source || !source[0]) return;
     const root = track.instrument.rootPitch ?? 60;
-    const rate = Math.pow(2, (pitch - root) / 12);
+    const rate = Math.pow(2, (pitch - root + cents / 100) / 12);
     const srcLen = source[0].length;
     const sL = source[0];
     const sR = source.length > 1 ? source[1] : source[0];
@@ -507,7 +524,8 @@ function renderNote(track, note, from, to, startSample, L, R, sr) {
   const sustain = Math.min(1, Math.max(0, inst.sustain ?? 0.7));
   const release = Math.max(0.005, inst.release ?? 0.25);
   const detune = inst.detune ?? 0.005;
-  const frequency = 440 * Math.pow(2, (pitch - 69) / 12);
+  const referenceHz = tuning ? tuning.referenceHz : 440;
+  const frequency = referenceHz * Math.pow(2, (pitch - 69 + cents / 100) / 12);
   const level = (inst.level ?? 0.22) * velocity;
 
   for (let p = from; p < to; p++) {
@@ -546,6 +564,7 @@ export class Mixer {
     this.scratch = null;
     this.maxLatency = 0;
     this.liveNotes = new Map();   // trackId -> [{ pitch, velocity, startSample, endSample }]
+    this.tuning = normalizeTuning(null);
   }
 
   setSource(id, channels) {
@@ -610,6 +629,7 @@ export class Mixer {
     this.ticksPerSample = (bpm * TICKS_PER_QUARTER) / (sr * 60);
     this.masterVolume = dbToGain(project.master?.volumeDb ?? 0);
     this.reverbReturn = dbToGain(project.master?.reverbReturnDb ?? -8);
+    this.tuning = normalizeTuning(project.tuning);
     this.anySolo = project.tracks.some((t) => t.solo);
 
     this.tracks = project.tracks.map((track) => ({
@@ -646,6 +666,7 @@ export class Mixer {
         ? (track.notes || []).map((n) => ({
             pitch: n.pitch,
             velocity: n.velocity ?? 0.8,
+            cents: n.cents ?? 0,
             startSample: ticksToSamples(n.tick, bpm, sr),
             endSample: ticksToSamples(n.tick + n.lengthTicks, bpm, sr),
           }))
@@ -786,7 +807,7 @@ export class Mixer {
           if (noteEnd <= startSample || note.startSample >= startSample + frames) continue;
           const from = Math.max(startSample, note.startSample);
           const to = Math.min(startSample + frames, noteEnd);
-          if (to > from) renderNote(track, note, from, to, startSample, trackL, trackR, sr);
+          if (to > from) renderNote(track, note, from, to, startSample, trackL, trackR, sr, this.tuning);
         }
       }
 
