@@ -838,3 +838,68 @@ TEST (realtime_mixer_bus_vca_and_track_delay)
         CHECK (std::fabs (left[5300]) < 1e-4f);
     }
 }
+
+TEST (realtime_mixer_compressor_knee_and_gate_hold)
+{
+    const int block = 512;
+    const int total = 24000;
+
+    auto makeProject = [] (const char* source, const PluginSlot& slot)
+    {
+        Project p = makePlaybackProject();
+        Track t;
+        t.name = source;
+        t.inserts.push_back (slot);
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        p.tracks.push_back (t);
+        return p;
+    };
+    std::vector<float> left, right;
+    auto render = [&] (const Project& p, const char* source, const AudioBuffer& buffer, int frames)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        left.assign (static_cast<size_t> (frames), 0.0f);
+        right.assign (static_cast<size_t> (frames), 0.0f);
+        for (int pos = 0; pos < frames; pos += block)
+            mixer.processBlock (pos, std::min (block, frames - pos), left.data() + pos, right.data() + pos);
+    };
+
+    // Compressor above the knee: 0.5 DC (−6.02 dB) with threshold −20 dB and 4:1
+    {
+        PluginSlot slot;
+        slot.type = "comp"; slot.param0 = -20.0; slot.param1 = 4.0; slot.param2 = 0.0; slot.param3 = 5.0;
+        const AudioBuffer dc = makeConst (1, total, 0.5f);
+        render (makeProject ("dc", slot), "dc", dc, total);
+        const double gainDb = (20.0 * std::log10 (0.5) + 20.0) * (1.0 / 4.0 - 1.0);
+        CHECK_NEAR (left[total - 1], 0.5 * std::pow (10.0, gainDb / 20.0) * kCenter, 5e-3);
+    }
+
+    // Compressor inside the 6 dB soft knee: exactly at threshold the gain is
+    // reduced by slope·(knee/2)²/(2·knee) = −0.5625 dB, not 0 dB.
+    {
+        PluginSlot slot;
+        slot.type = "comp"; slot.param0 = -20.0; slot.param1 = 4.0; slot.param2 = 0.0; slot.param3 = 2.0;
+        const AudioBuffer dc = makeConst (1, total, 0.1f); // −20 dB
+        render (makeProject ("knee", slot), "knee", dc, total);
+        const double expected = 0.1 * std::pow (10.0, -0.5625 / 20.0) * kCenter;
+        CHECK_NEAR (left[total - 1], expected, 2e-3);
+    }
+
+    // Gate hold: 100 ms hold keeps the gate open over a quiet tail after the burst
+    {
+        PluginSlot slot;
+        slot.type = "gate"; slot.param0 = -30.0; slot.param1 = 20.0; slot.param2 = 100.0;
+        AudioBuffer burst (1, total);
+        for (int i = 0; i < total; ++i)
+            burst.channel (0)[i] = i < 4800 ? 0.25f : 0.01f; // −12 dB burst, then −40 dB tail
+        render (makeProject ("burst", slot), "burst", burst, total);
+        CHECK_NEAR (left[7000], 0.01 * kCenter, 2e-3);      // still open inside the hold window
+        CHECK (std::fabs (left[total - 1]) < 1e-3f);        // closed after hold + 20 ms release
+    }
+}

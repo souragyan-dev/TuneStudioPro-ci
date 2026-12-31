@@ -64,7 +64,7 @@ button { cursor: pointer; }
 
 .app {
   display: grid;
-  grid-template-rows: 54px minmax(0, 1fr) 26px;
+  grid-template-rows: 26px 54px minmax(0, 1fr) 26px;
   height: 100dvh;
   width: 100vw;
   overflow: hidden;

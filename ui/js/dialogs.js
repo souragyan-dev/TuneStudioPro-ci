@@ -499,7 +499,9 @@ export function openSessionDialog({ store, hostBridge, app, engine }) {
 
 
 // ── internal plugin window (Tune EQ / Tune Comp) ──────────────────────────
-/** Opens the plugin window for an internal insert (real DSP parameters). */
+// The plugin window (live graph, knob panel, presets) lives in ./ui/pluginwindow.js.
+export { openInsertDialog } from './ui/pluginwindow.js';
+/*
 export function openInsertDialog({ store, engine, trackId, insertId }) {
   const body = el('div');
   const lookup = () => {
@@ -609,3 +611,4 @@ export function openInsertDialog({ store, engine, trackId, insertId }) {
   render();
   return dlg;
 }
+*/

@@ -274,6 +274,7 @@ function createInsertState(slot, sr) {
     return {
       type: 'gate',
       env: 1,
+      holdLeft: 0,
       attackCoeff: 1 - Math.exp(-1 / (0.001 * sr)),
       releaseCoeff: 1 - Math.exp(-1 / (0.15 * sr)),
     };
@@ -293,6 +294,8 @@ function createInsertState(slot, sr) {
       bufL: new Float32Array(size),
       bufR: new Float32Array(size),
       pos: 0,
+      lpL: 0,
+      lpR: 0,
     };
   }
   if (slot.type === 'chorus' || slot.type === 'flanger') {
@@ -944,13 +947,19 @@ export class Mixer {
           const threshold = params.thresholdDb ?? -18;
           const ratio = Math.max(1, params.ratio ?? 4);
           const makeup = dbToGain(params.makeupDb ?? 0);
+          const attackMs = Math.max(0.1, Math.min(200, params.attackMs ?? 10));
+          state.attackCoeff = 1 - Math.exp(-1 / ((attackMs / 1000) * sr));
           const slope = 1 / ratio - 1;
+          const knee = 6;
           const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
             const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const over = db - threshold;
-            const targetDb = over > 0 ? over * slope : 0;
+            let targetDb;
+            if (over <= -knee / 2) targetDb = 0;
+            else if (over >= knee / 2) targetDb = over * slope;
+            else targetDb = (slope * (over + knee / 2) * (over + knee / 2)) / (2 * knee);
             const coeff = targetDb < state.env ? state.attackCoeff : state.releaseCoeff;
             state.env += (targetDb - state.env) * coeff;
             const gain = dbToGain(state.env) * makeup;
@@ -961,12 +970,17 @@ export class Mixer {
           const params = insert.slot.params || {};
           const threshold = params.thresholdDb ?? -40;
           const releaseMs = Math.max(5, Math.min(2000, params.releaseMs ?? 150));
+          const holdMs = Math.max(0, Math.min(1000, params.holdMs ?? 0));
+          const holdSamples = Math.round((holdMs / 1000) * sr);
           state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
           const keyPeakGate = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
             const peak = keyPeakGate >= 0 ? keyPeakGate : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
-            const target = db >= threshold ? 1 : 0;
+            let target;
+            if (db >= threshold) { state.holdLeft = holdSamples; target = 1; }
+            else if (state.holdLeft > 0) { state.holdLeft -= 1; target = 1; }
+            else target = 0;
             const coeff = target > state.env ? state.attackCoeff : state.releaseCoeff;
             state.env += (target - state.env) * coeff;
             trackL[i] *= state.env;
@@ -991,6 +1005,9 @@ export class Mixer {
           const timeMs = Math.max(1, Math.min(2000, params.timeMs ?? 250));
           const feedback = Math.max(0, Math.min(0.95, params.feedback ?? 0.35));
           const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          const tone = Math.max(0, Math.min(1, params.tone ?? 1));
+          const cutoff = 800 * Math.pow(2, tone * 4.3);
+          const lpA = Math.exp((-2 * Math.PI * cutoff) / sr);
           const delaySamples = Math.max(1, Math.round((timeMs / 1000) * sr));
           const size = state.bufL.length;
           for (let i = 0; i < frames; i++) {
@@ -999,8 +1016,10 @@ export class Mixer {
             const wetR = state.bufR[readPos];
             const dryL = trackL[i];
             const dryR = trackR[i];
-            state.bufL[state.pos] = dryL + wetL * feedback;
-            state.bufR[state.pos] = dryR + wetR * feedback;
+            state.lpL = wetL * (1 - lpA) + state.lpL * lpA;
+            state.lpR = wetR * (1 - lpA) + state.lpR * lpA;
+            state.bufL[state.pos] = dryL + state.lpL * feedback;
+            state.bufR[state.pos] = dryR + state.lpR * feedback;
             state.pos = (state.pos + 1) % size;
             trackL[i] = dryL * (1 - mix) + wetL * mix;
             trackR[i] = dryR * (1 - mix) + wetR * mix;

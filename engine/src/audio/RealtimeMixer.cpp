@@ -849,15 +849,20 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double threshold = insert.p0;
             const double ratio = std::max (1.0, insert.p1);
             const double makeup = gainFromDb (insert.p2);
+            const double attackMs = std::max (0.1, std::min (200.0, insert.p3 > 0.0 ? insert.p3 : 10.0));
             const double slope = 1.0 / ratio - 1.0;
-            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.01 * sampleRate));
+            const double knee = 6.0;
+            const double attackCoeff = 1.0 - std::exp (-1.0 / ((attackMs / 1000.0) * sampleRate));
             const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.12 * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
                 const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double over = db - threshold;
-                const double targetDb = over > 0.0 ? over * slope : 0.0;
+                double targetDb;
+                if (over <= -knee / 2.0) targetDb = 0.0;
+                else if (over >= knee / 2.0) targetDb = over * slope;
+                else targetDb = (slope * (over + knee / 2.0) * (over + knee / 2.0)) / (2.0 * knee);
                 const double coeff = targetDb < insert.env ? attackCoeff : releaseCoeff;
                 insert.env += (targetDb - insert.env) * coeff;
                 const double gain = gainFromDb (insert.env) * makeup;
@@ -894,13 +899,25 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
         {
             const double threshold = insert.p0;
             const double releaseMs = std::max (5.0, std::min (2000.0, insert.p1));
+            const double holdMs = std::max (0.0, std::min (1000.0, insert.p2));
+            const int holdSamples = static_cast<int> (std::lround ((holdMs / 1000.0) * sampleRate));
             const double attackCoeff = 1.0 - std::exp (-1.0 / (0.001 * sampleRate));
             const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
                 const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
-                const double target = db >= threshold ? 1.0 : 0.0;
+                double target = 0.0;
+                if (db >= threshold)
+                {
+                    insert.gateHoldLeft = holdSamples;
+                    target = 1.0;
+                }
+                else if (insert.gateHoldLeft > 0)
+                {
+                    insert.gateHoldLeft -= 1;
+                    target = 1.0;
+                }
                 const double coeff = target > insert.gateGain ? attackCoeff : releaseCoeff;
                 insert.gateGain += (target - insert.gateGain) * coeff;
                 left[i] *= insert.gateGain;
@@ -912,6 +929,9 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double timeMs = std::max (1.0, std::min (2000.0, insert.p0));
             const double feedback = std::max (0.0, std::min (0.95, insert.p1));
             const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double tone = std::max (0.0, std::min (1.0, insert.p3 > 0.0 ? insert.p3 : 1.0));
+            const double cutoff = 800.0 * std::pow (2.0, tone * 4.3);
+            const double lpA = std::exp (-2.0 * kPiMixer * cutoff / sampleRate);
             const int delaySamples = std::max (1, static_cast<int> (std::lround ((timeMs / 1000.0) * sampleRate)));
             const int size = std::max (delaySamples + 1, static_cast<int> (sampleRate * 2.1));
             if (static_cast<int> (insert.delayInL.size()) != size)
@@ -928,8 +948,10 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double wetL = insert.delayInL[static_cast<size_t> (readPos)];
                 const double wetR = insert.delayInR[static_cast<size_t> (readPos)];
                 const double dryL = left[i], dryR = right[i];
-                insert.delayInL[static_cast<size_t> (insert.delayInPos)] = dryL + wetL * feedback;
-                insert.delayInR[static_cast<size_t> (insert.delayInPos)] = dryR + wetR * feedback;
+                insert.delayLpL = wetL * (1.0 - lpA) + insert.delayLpL * lpA;
+                insert.delayLpR = wetR * (1.0 - lpA) + insert.delayLpR * lpA;
+                insert.delayInL[static_cast<size_t> (insert.delayInPos)] = dryL + insert.delayLpL * feedback;
+                insert.delayInR[static_cast<size_t> (insert.delayInPos)] = dryR + insert.delayLpR * feedback;
                 insert.delayInPos = (insert.delayInPos + 1) % size;
                 left[i] = dryL * (1.0 - mix) + wetL * mix;
                 right[i] = dryR * (1.0 - mix) + wetR * mix;

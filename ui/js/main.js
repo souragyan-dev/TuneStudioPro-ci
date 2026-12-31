@@ -19,6 +19,9 @@ import { openProjectManagerDialog } from './ui/projectmanager.js';
 import { openSurroundDialog } from './ui/surrounddialog.js';
 import { openControllerDialog } from './ui/controllerdialog.js';
 import { openCloudDialog } from './ui/clouddialog.js';
+import { openMidiToolsDialog } from './ui/miditools.js';
+import { openVocalToolsDialog } from './ui/vocaltools.js';
+import { createMenuBar } from './ui/menubar.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
 } from './projectfile.js';
@@ -369,6 +372,10 @@ const app = {
   openTuning() { openTuningDialog({ store, engine }); },
   openProjectManager() { openProjectManagerDialog({ store, engine }); },
   openSurround() { openSurroundDialog({ store }); },
+  openControllers() { openControllerDialog({ store, app }); },
+  openCloud() { openCloudDialog({ store }); },
+  openMidiTools() { openMidiToolsDialog({ store, engine }); },
+  openVocalTools() { openVocalToolsDialog({ store }); },
   openVoice() { voiceUI?.open(); },
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
@@ -571,6 +578,7 @@ async function main() {
   await buildDemoProject();
 
   toolbar = createToolbar({ store, engine, app });
+  createMenuBar({ store, app });
   timeline = createTimeline({ store, engine, app });
   if (window.innerWidth <= 860) timeline.editorEl.classList.add('collapsed');
   editorUI = createEditor({ store, engine, hostEl: timeline.editorEl });

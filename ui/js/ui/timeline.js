@@ -40,7 +40,17 @@ function drawClipWave(canvas, entry, clip, project, widthPx, heightPx, color = n
   const buckets = data.length / 2;
   const mid = canvas.height / 2;
 
-  ctx.fillStyle = color ? hexToRgba(shade(color, 0.62), 0.92) : 'rgba(255,255,255,0.82)';
+  // waveform ink: dark on light clip colours, bright on dark ones (Studio One look)
+  let ink = 'rgba(255, 255, 255, 0.82)';
+  if (color) {
+    const hex = String(color).replace('#', '');
+    const r = parseInt(hex.slice(0, 2), 16) || 0;
+    const g = parseInt(hex.slice(2, 4), 16) || 0;
+    const b = parseInt(hex.slice(4, 6), 16) || 0;
+    const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    ink = luminance > 0.52 ? 'rgba(14, 16, 20, 0.78)' : 'rgba(255, 255, 255, 0.86)';
+  }
+  ctx.fillStyle = ink;
   for (let x = 0; x < canvas.width; x++) {
     const srcSample = offsetSamples + (x / canvas.width) * lengthSamples;
     const bucket = Math.floor(srcSample / framesPerBucket);
@@ -121,7 +131,7 @@ export function createTimeline({ store, engine, app }) {
       const head = el('div', {
         class: `track-head${selected ? ' selected' : ''}`,
         dataset: { trackId: track.id },
-        style: { '--track-tint': hexToRgba(track.color, 0.22), '--track-tint-strong': hexToRgba(track.color, 0.38) },
+        style: { '--track-tint': hexToRgba(track.color, 0.09), '--track-tint-strong': hexToRgba(track.color, 0.2) },
         onclick: () => store.selectTrack(track.id),
       },
       colorBtn,

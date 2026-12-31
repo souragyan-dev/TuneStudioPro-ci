@@ -5,7 +5,13 @@ export function el(tag, attrs = {}, ...children) {
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value === null || value === undefined || value === false) continue;
     if (key === 'class') node.className = value;
-    else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
+    else if (key === 'style' && typeof value === 'object') {
+      for (const [styleKey, styleValue] of Object.entries(value)) {
+        if (styleValue === null || styleValue === undefined) continue;
+        if (styleKey.startsWith('--')) node.style.setProperty(styleKey, String(styleValue));
+        else node.style[styleKey] = styleValue;
+      }
+    }
     else if (key === 'dataset') Object.assign(node.dataset, value);
     else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2).toLowerCase(), value);
     else if (key === 'html') node.innerHTML = value;

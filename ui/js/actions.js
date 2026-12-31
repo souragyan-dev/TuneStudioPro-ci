@@ -12,11 +12,15 @@ import { separateStems, analyzeMedia, transcribeDrums, NOTE_NAMES } from './anal
 
 export function addTrack(store, name = null, kind = 'audio') {
   const index = store.project.tracks.length;
-  const labels = { bus: 'Bus', fx: 'FX', vca: 'VCA' };
+  const labels = { bus: 'Bus', fx: 'FX', vca: 'VCA', instrument: 'Instrument' };
   const track = createTrack(index, name || (labels[kind] ? `${labels[kind]} ${index + 1}` : null));
   track.kind = kind;
-  if (labels[kind]) track.icon = kind === 'vca' ? 'fx' : 'bus';
-  store.do(kind === 'audio' ? 'Add track' : `Add ${kind.toUpperCase()}`, (draft) => { draft.tracks.push(track); });
+  if (labels[kind]) track.icon = kind === 'vca' ? 'fx' : kind === 'instrument' ? 'synth' : 'bus';
+  if (kind === 'instrument') {
+    track.instrument = { type: 'synth', wave: 'tri', attack: 0.01, sustain: 0.65, release: 0.3, detune: 0.004, level: 0.2 };
+    track.notes = [];
+  }
+  store.do(kind === 'audio' ? 'Add track' : `Add ${kind === 'instrument' ? 'instrument track' : kind.toUpperCase()}`, (draft) => { draft.tracks.push(track); });
   store.selectTrack(track.id);
   return track;
 }
@@ -252,10 +256,10 @@ export function setLoopRangeToBar(store) {
 export function addInsert(store, trackId, type) {
   const presets = {
     eq: { name: 'Tune EQ', params: { lowDb: 0, midDb: 0, highDb: 0 } },
-    comp: { name: 'Tune Comp', params: { thresholdDb: -18, ratio: 4, makeupDb: 0 } },
-    gate: { name: 'Tune Gate', params: { thresholdDb: -40, releaseMs: 150 } },
+    comp: { name: 'Tune Comp', params: { thresholdDb: -18, ratio: 4, makeupDb: 0, attackMs: 10 } },
+    gate: { name: 'Tune Gate', params: { thresholdDb: -40, releaseMs: 150, holdMs: 0 } },
     tilt: { name: 'Tune Tilt EQ', params: { tiltDb: 0 } },
-    delay: { name: 'Tune Delay', params: { timeMs: 250, feedback: 0.35, mix: 0.25 } },
+    delay: { name: 'Tune Delay', params: { timeMs: 250, feedback: 0.35, mix: 0.25, tone: 1 } },
     chorus: { name: 'Tune Chorus', params: { rateHz: 0.8, depthMs: 3, mix: 0.35 } },
     flanger: { name: 'Tune Flanger', params: { rateHz: 0.25, depthMs: 3, feedback: 0.5 } },
     distortion: { name: 'Tune Distortion', params: { driveDb: 12, tone: 0.7, mix: 1 } },

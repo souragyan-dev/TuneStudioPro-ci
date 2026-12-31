@@ -14,10 +14,12 @@ export const INSERT_PARAM_DEFS = {
     ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
     ['ratio', 'Ratio', 1, 20, 4, (v) => `${v.toFixed(1)}:1`],
     ['makeupDb', 'Makeup', 0, 24, 0, (v) => `+${v.toFixed(1)} dB`],
+    ['attackMs', 'Attack', 0.1, 100, 10, (v) => (v < 1 ? `${v.toFixed(2)} ms` : `${Math.round(v)} ms`)],
   ],
   gate: [
     ['thresholdDb', 'Threshold', -70, 0, -40, (v) => `${fmtDb(v)} dB`],
     ['releaseMs', 'Release', 5, 1000, 150, (v) => `${Math.round(v)} ms`],
+    ['holdMs', 'Hold', 0, 500, 0, (v) => `${Math.round(v)} ms`],
   ],
   tilt: [
     ['tiltDb', 'Tilt (bass ↔ treble)', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
@@ -26,6 +28,7 @@ export const INSERT_PARAM_DEFS = {
     ['timeMs', 'Time', 1, 2000, 250, (v) => `${Math.round(v)} ms`],
     ['feedback', 'Feedback', 0, 0.95, 0.35, (v) => `${Math.round(v * 100)}%`],
     ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
+    ['tone', 'Tone', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
   ],
   chorus: [
     ['rateHz', 'Rate', 0.05, 5, 0.8, (v) => `${v.toFixed(2)} Hz`],

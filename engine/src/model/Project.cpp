@@ -225,11 +225,13 @@ PluginSlot slotFromJson (const Value& v)
             slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
             slot.param1 = readDouble (*params, "ratio", slot.param1);
             slot.param2 = readDouble (*params, "makeupDb", slot.param2);
+            slot.param3 = readDouble (*params, "attackMs", slot.param3);
         }
         else if (slot.type == "gate")
         {
             slot.param0 = readDouble (*params, "thresholdDb", slot.param0);
             slot.param1 = readDouble (*params, "releaseMs", slot.param1);
+            slot.param2 = readDouble (*params, "holdMs", slot.param2);
         }
         else if (slot.type == "tilt")
         {
@@ -240,6 +242,7 @@ PluginSlot slotFromJson (const Value& v)
             slot.param0 = readDouble (*params, "timeMs", slot.param0);
             slot.param1 = readDouble (*params, "feedback", slot.param1);
             slot.param2 = readDouble (*params, "mix", slot.param2);
+            slot.param3 = readDouble (*params, "tone", slot.param3);
         }
         else if (slot.type == "chorus")
         {
