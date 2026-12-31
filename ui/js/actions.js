@@ -253,6 +253,10 @@ export function addInsert(store, trackId, type) {
     gate: { name: 'Tune Gate', params: { thresholdDb: -40, releaseMs: 150 } },
     tilt: { name: 'Tune Tilt EQ', params: { tiltDb: 0 } },
     delay: { name: 'Tune Delay', params: { timeMs: 250, feedback: 0.35, mix: 0.25 } },
+    chorus: { name: 'Tune Chorus', params: { rateHz: 0.8, depthMs: 3, mix: 0.35 } },
+    flanger: { name: 'Tune Flanger', params: { rateHz: 0.25, depthMs: 3, feedback: 0.5 } },
+    distortion: { name: 'Tune Distortion', params: { driveDb: 12, tone: 0.7, mix: 1 } },
+    bitcrusher: { name: 'Tune Bit Crusher', params: { bits: 8, downsample: 1, mix: 1 } },
   };
   const preset = presets[type];
   if (!preset) return;

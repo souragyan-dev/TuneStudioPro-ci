@@ -174,6 +174,30 @@ PluginSlot slotFromJson (const Value& v)
             slot.param1 = readDouble (*params, "feedback", slot.param1);
             slot.param2 = readDouble (*params, "mix", slot.param2);
         }
+        else if (slot.type == "chorus")
+        {
+            slot.param0 = readDouble (*params, "rateHz", slot.param0);
+            slot.param1 = readDouble (*params, "depthMs", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+        else if (slot.type == "flanger")
+        {
+            slot.param0 = readDouble (*params, "rateHz", slot.param0);
+            slot.param1 = readDouble (*params, "depthMs", slot.param1);
+            slot.param2 = readDouble (*params, "feedback", slot.param2);
+        }
+        else if (slot.type == "distortion")
+        {
+            slot.param0 = readDouble (*params, "driveDb", slot.param0);
+            slot.param1 = readDouble (*params, "tone", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+        else if (slot.type == "bitcrusher")
+        {
+            slot.param0 = readDouble (*params, "bits", slot.param0);
+            slot.param1 = readDouble (*params, "downsample", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
     }
     return slot;
 }

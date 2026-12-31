@@ -65,3 +65,14 @@
 - تست JS: گیت روی ‎−۵۰dB با آستانهٔ ‎−۳۰dB → دم به ۰؛ Tilt ‎+۱۲dB روی DC → ۰٫۲۸۲؛ Delay با ۱۰۰ms و Mix=۱۰۰٪ → خشک صفر و اکو ۰٫۱۷۷ در ۱۰۰ms بعد ✓. پنجرهٔ Tune Delay با ۳ نوب Time/Feedback/Mix باز شد ✓.
 - تست C++ جدید: `realtime_mixer_tilt_gate_and_delay_inserts` (همان سه بررسی) اضافه شد.
 - باقی‌ماندهٔ تیکت پلاگین‌ها برای نوبت‌های بعد: مولتی‌بند، De-Esser، Expander، Transient Shaper، Dynamic/Linear-phase/Tilt بیشتر، Plate/Spring، Stereo Delay، Chorus/Flanger/Phaser، Distortion، Bit Crusher، Pitch Shifter.
+
+
+### دستهٔ دوم پلاگین‌های داخلی (تیکت bc962dca): Chorus، Flanger، Distortion، Bit Crusher
+- **Tune Chorus**: خط تأخیر مدوله با LFO سینوسی (Rate، Depth، Mix)، تأخیر پایه ۱۴ms و دامنه ۰ تا ۱۲ms؛ کانال راست LFO با ۹۰ درجه اختلاف فاز.
+- **Tune Flanger**: همان موتور مدوله با تأخیر پایهٔ ۱٫۲ms، فیدبک تا ۰٫۹ (Mix ثابت ۰٫۵).
+- **Tune Distortion**: اشباع tanh با Drive تا +۳۶dB، فیلتر Tone (یک pole، ۸۰۰Hz تا ~۱۵kHz) و Mix خشک/مرطوب.
+- **Tune Bit Crusher**: کاهش بیت (۱ تا ۱۶ بیت با میان‌یابی مید-ترد) و Downsample (نگه‌داشت نمونه تا ۶۴ برابر) با Mix.
+- هر چهار با DSP واقعی در **هر دو موتور JS و C++** پیاده شدند؛ در `Project.cpp` هم نگاشت `params` رابط وب برای این چهار نوع اضافه شد. در Inspector دکمه‌های «+ Chorus»، «+ Flanger»، «+ Drive»، «+ Crush» اضافه شد و هر پلاگین پنجرهٔ نوب‌های مخصوص خود را دارد.
+- تست JS در پیش‌نمایش: Bit Crusher با ۴ بیت روی DC ۰٫۳ → ۰٫۱۷۶۷۸ (۲۵٪×۰٫۷۰۷) ✓؛ Distortion با Drive +۲۴dB روی DC ۰٫۰۲ → ۰٫۲۱۶۹ (tanh(۰٫۳۱۷)×۰٫۷۰۷) ✓؛ Chorus و Flanger روی سینوس ۴۴۰Hz خروجی کرانه‌دار (پیک ۰٫۳۵۴ و ۰٫۲۹۱) با اختلاف RMS از سیگنال خشک (۰٫۱۳۵ و ۰٫۲۰۷) ✓؛ چهار دکمهٔ Inspector در UI حاضرند ✓.
+- تست C++ جدید: `realtime_mixer_distortion_and_bitcrusher_inserts` (همان دو بررسی عددی) اضافه شد.
+- باقی‌ماندهٔ تیکت: مولتی‌بند، De-Esser، Expander، Transient Shaper، Dynamic EQ، Linear-phase EQ، Plate/Spring Reverb، Stereo Delay، Phaser، Pitch Shifter، و پیش‌ست‌ها/اتوماسیون/متر پلاگین‌ها.

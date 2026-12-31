@@ -252,6 +252,15 @@ function createInsertState(slot, sr) {
       pos: 0,
     };
   }
+  if (slot.type === 'chorus' || slot.type === 'flanger') {
+    return { type: slot.type, bufL: null, bufR: null, pos: 0, phase: 0 };
+  }
+  if (slot.type === 'distortion') {
+    return { type: 'distortion', lpL: 0, lpR: 0 };
+  }
+  if (slot.type === 'bitcrusher') {
+    return { type: 'bitcrusher', holdL: 0, holdR: 0, count: 0 };
+  }
   return { type: 'passthrough' };
 }
 
@@ -676,6 +685,70 @@ export class Mixer {
             state.pos = (state.pos + 1) % size;
             trackL[i] = dryL * (1 - mix) + wetL * mix;
             trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        } else if (state.type === 'chorus' || state.type === 'flanger') {
+          const params = insert.slot.params || {};
+          const isFlanger = state.type === 'flanger';
+          const rate = Math.max(0.02, Math.min(10, params.rateHz ?? (isFlanger ? 0.25 : 0.8)));
+          const depthMs = Math.max(0, Math.min(12, params.depthMs ?? 3));
+          const feedback = isFlanger ? Math.max(0, Math.min(0.9, params.feedback ?? 0.5)) : 0;
+          const mix = isFlanger ? 0.5 : Math.max(0, Math.min(1, params.mix ?? 0.35));
+          const baseMs = isFlanger ? 1.2 : 14;
+          const size = Math.ceil(((baseMs + depthMs + 2) / 1000) * sr) + 4;
+          if (!state.bufL || state.bufL.length !== size) {
+            state.bufL = new Float32Array(size);
+            state.bufR = new Float32Array(size);
+            state.pos = 0;
+            state.phase = 0;
+          }
+          const lfoInc = (2 * Math.PI * rate) / sr;
+          for (let i = 0; i < frames; i++) {
+            state.phase += lfoInc;
+            if (state.phase > Math.PI * 2) state.phase -= Math.PI * 2;
+            const msL = baseMs + depthMs * (0.5 + 0.5 * Math.sin(state.phase));
+            const msR = baseMs + depthMs * (0.5 + 0.5 * Math.sin(state.phase + Math.PI / 2));
+            const readL = (state.pos - Math.round((msL / 1000) * sr) + size) % size;
+            const readR = (state.pos - Math.round((msR / 1000) * sr) + size) % size;
+            const wetL = state.bufL[readL];
+            const wetR = state.bufR[readR];
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.bufL[state.pos] = dryL + wetL * feedback;
+            state.bufR[state.pos] = dryR + wetR * feedback;
+            state.pos = (state.pos + 1) % size;
+            trackL[i] = dryL * (1 - mix) + wetL * mix;
+            trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        } else if (state.type === 'distortion') {
+          const params = insert.slot.params || {};
+          const driveDb = Math.max(0, Math.min(36, params.driveDb ?? 12));
+          const tone = Math.max(0, Math.min(1, params.tone ?? 0.7));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 1));
+          const gain = Math.pow(10, driveDb / 20);
+          const cutoff = 800 * Math.pow(2, tone * 4.3);
+          const a = Math.exp((-2 * Math.PI * cutoff) / sr);
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            state.lpL = Math.tanh(dryL * gain) * (1 - a) + state.lpL * a;
+            state.lpR = Math.tanh(dryR * gain) * (1 - a) + state.lpR * a;
+            trackL[i] = dryL * (1 - mix) + state.lpL * mix;
+            trackR[i] = dryR * (1 - mix) + state.lpR * mix;
+          }
+        } else if (state.type === 'bitcrusher') {
+          const params = insert.slot.params || {};
+          const bits = Math.max(1, Math.min(16, Math.round(params.bits ?? 8)));
+          const downsample = Math.max(1, Math.min(64, Math.round(params.downsample ?? 1)));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 1));
+          const steps = Math.pow(2, bits - 1);
+          for (let i = 0; i < frames; i++) {
+            if (state.count % downsample === 0) {
+              state.holdL = Math.round(trackL[i] * steps) / steps;
+              state.holdR = Math.round(trackR[i] * steps) / steps;
+            }
+            state.count += 1;
+            trackL[i] = trackL[i] * (1 - mix) + state.holdL * mix;
+            trackR[i] = trackR[i] * (1 - mix) + state.holdR * mix;
           }
         }
       }

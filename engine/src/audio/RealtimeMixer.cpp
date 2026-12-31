@@ -425,6 +425,26 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 4;
                 insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
+            else if (slot.type == "chorus")
+            {
+                insert.type = 5;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "flanger")
+            {
+                insert.type = 6;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "distortion")
+            {
+                insert.type = 7;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "bitcrusher")
+            {
+                insert.type = 8;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
@@ -710,6 +730,80 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 insert.delayInPos = (insert.delayInPos + 1) % size;
                 left[i] = dryL * (1.0 - mix) + wetL * mix;
                 right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        else if (insert.type == 5 || insert.type == 6)
+        {
+            const bool isFlanger = insert.type == 6;
+            const double rate = std::max (0.02, std::min (10.0, insert.p0 > 0.0 ? insert.p0 : (isFlanger ? 0.25 : 0.8)));
+            const double depthMs = std::max (0.0, std::min (12.0, insert.p1));
+            const double feedback = isFlanger ? std::max (0.0, std::min (0.9, insert.p2)) : 0.0;
+            const double mix = isFlanger ? 0.5 : std::max (0.0, std::min (1.0, insert.p2));
+            const double baseMs = isFlanger ? 1.2 : 14.0;
+            const int size = static_cast<int> (std::ceil (((baseMs + depthMs + 2.0) / 1000.0) * sampleRate)) + 4;
+            if (static_cast<int> (insert.modBufL.size()) != size)
+            {
+                insert.modBufL.assign (static_cast<size_t> (size), 0.0);
+                insert.modBufR.assign (static_cast<size_t> (size), 0.0);
+                insert.modPos = 0;
+                insert.lfoPhase = 0.0;
+            }
+            const double lfoInc = 2.0 * kPiMixer * rate / sampleRate;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                insert.lfoPhase += lfoInc;
+                if (insert.lfoPhase > 2.0 * kPiMixer)
+                    insert.lfoPhase -= 2.0 * kPiMixer;
+                const double msL = baseMs + depthMs * (0.5 + 0.5 * std::sin (insert.lfoPhase));
+                const double msR = baseMs + depthMs * (0.5 + 0.5 * std::sin (insert.lfoPhase + kPiMixer * 0.5));
+                int readL = insert.modPos - static_cast<int> (std::lround ((msL / 1000.0) * sampleRate));
+                int readR = insert.modPos - static_cast<int> (std::lround ((msR / 1000.0) * sampleRate));
+                if (readL < 0) readL += size;
+                if (readR < 0) readR += size;
+                const double wetL = insert.modBufL[static_cast<size_t> (readL)];
+                const double wetR = insert.modBufR[static_cast<size_t> (readR)];
+                const double dryL = left[i], dryR = right[i];
+                insert.modBufL[static_cast<size_t> (insert.modPos)] = dryL + wetL * feedback;
+                insert.modBufR[static_cast<size_t> (insert.modPos)] = dryR + wetR * feedback;
+                insert.modPos = (insert.modPos + 1) % size;
+                left[i] = dryL * (1.0 - mix) + wetL * mix;
+                right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        else if (insert.type == 7)
+        {
+            const double driveDb = std::max (0.0, std::min (36.0, insert.p0));
+            const double tone = std::max (0.0, std::min (1.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double gain = gainFromDb (driveDb);
+            const double cutoff = 800.0 * std::pow (2.0, tone * 4.3);
+            const double a = std::exp (-2.0 * kPiMixer * cutoff / sampleRate);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                insert.toneLpL = std::tanh (dryL * gain) * (1.0 - a) + insert.toneLpL * a;
+                insert.toneLpR = std::tanh (dryR * gain) * (1.0 - a) + insert.toneLpR * a;
+                left[i] = dryL * (1.0 - mix) + insert.toneLpL * mix;
+                right[i] = dryR * (1.0 - mix) + insert.toneLpR * mix;
+            }
+        }
+        else if (insert.type == 8)
+        {
+            const int bits = std::max (1, std::min (16, static_cast<int> (std::lround (insert.p0 > 0.0 ? insert.p0 : 8.0))));
+            const int downsample = std::max (1, std::min (64, static_cast<int> (std::lround (insert.p1 > 0.0 ? insert.p1 : 1.0))));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double steps = std::pow (2.0, bits - 1);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                if (insert.crushCount % downsample == 0)
+                {
+                    insert.crushHoldL = std::round (left[i] * steps) / steps;
+                    insert.crushHoldR = std::round (right[i] * steps) / steps;
+                }
+                insert.crushCount += 1;
+                const double dryL = left[i], dryR = right[i];
+                left[i] = dryL * (1.0 - mix) + insert.crushHoldL * mix;
+                right[i] = dryR * (1.0 - mix) + insert.crushHoldR * mix;
             }
         }
     }

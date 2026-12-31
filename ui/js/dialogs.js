@@ -480,6 +480,26 @@ const INSERT_PARAM_DEFS = {
     ['feedback', 'Feedback', 0, 0.95, 0.35, (v) => `${Math.round(v * 100)}%`],
     ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
   ],
+  chorus: [
+    ['rateHz', 'Rate', 0.05, 5, 0.8, (v) => `${v.toFixed(2)} Hz`],
+    ['depthMs', 'Depth', 0, 10, 3, (v) => `${v.toFixed(1)} ms`],
+    ['mix', 'Mix', 0, 1, 0.35, (v) => `${Math.round(v * 100)}%`],
+  ],
+  flanger: [
+    ['rateHz', 'Rate', 0.05, 5, 0.25, (v) => `${v.toFixed(2)} Hz`],
+    ['depthMs', 'Depth', 0, 8, 3, (v) => `${v.toFixed(1)} ms`],
+    ['feedback', 'Feedback', 0, 0.9, 0.5, (v) => `${Math.round(v * 100)}%`],
+  ],
+  distortion: [
+    ['driveDb', 'Drive', 0, 36, 12, (v) => `+${v.toFixed(1)} dB`],
+    ['tone', 'Tone', 0, 1, 0.7, (v) => `${Math.round(v * 100)}%`],
+    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
+  ],
+  bitcrusher: [
+    ['bits', 'Bits', 1, 16, 8, (v) => `${Math.round(v)} bit`],
+    ['downsample', 'Downsample', 1, 32, 1, (v) => `÷${Math.round(v)}`],
+    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
+  ],
 };
 
 /** Opens the plugin window for an internal insert (real DSP parameters). */

@@ -334,3 +334,48 @@ TEST (realtime_mixer_tilt_gate_and_delay_inserts)
     CHECK (std::fabs (dl[1000]) < 1e-4f);                                  // dry burst is muted (mix 100%)
     CHECK_NEAR (dl[4800 + 200], 0.25 * kCenter, 1e-3);                      // echo arrives 100 ms later
 }
+
+
+TEST (realtime_mixer_distortion_and_bitcrusher_inserts)
+{
+    const int block = 512;
+    const int total = 24000;
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+
+    // Bit crusher: 4 bits quantizes a 0.3 DC to 0.25
+    Project crushProject = makePlaybackProject();
+    Track ct;
+    ct.name = "drone";
+    PluginSlot crushSlot;
+    crushSlot.type = "bitcrusher"; crushSlot.param0 = 4.0; crushSlot.param1 = 1.0; crushSlot.param2 = 1.0;
+    ct.inserts.push_back (crushSlot);
+    Clip cc; cc.source = "dc"; cc.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    ct.clips.push_back (cc);
+    crushProject.tracks.push_back (ct);
+
+    RealtimeMixer mixer;
+    mixer.prepare (crushProject.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 24000, 0.3f)));
+    mixer.setProject (crushProject);
+    for (int pos = 0; pos < total; pos += block)
+        mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    CHECK_NEAR (left[total - 1], 0.25 * kCenter, 1e-3);
+
+    // Distortion: +24 dB drive saturates a small 0.02 DC toward tanh(0.317) ≈ 0.306
+    Project distProject = makePlaybackProject();
+    Track dt;
+    dt.name = "quiet";
+    PluginSlot distSlot;
+    distSlot.type = "distortion"; distSlot.param0 = 24.0; distSlot.param1 = 1.0; distSlot.param2 = 1.0;
+    dt.inserts.push_back (distSlot);
+    dt.clips.push_back (cc);
+    distProject.tracks.push_back (dt);
+    mixer.setSource ("quiet2", std::make_shared<const AudioBuffer> (makeConst (1, 24000, 0.02f)));
+    distProject.tracks[0].clips[0].source = "quiet2";
+    mixer.setProject (distProject);
+    std::fill (left.begin(), left.end(), 0.0f);
+    std::fill (right.begin(), right.end(), 0.0f);
+    for (int pos = 0; pos < total; pos += block)
+        mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    CHECK_NEAR (left[total - 1], std::tanh (0.02 * 15.8489) * kCenter, 5e-3);
+}

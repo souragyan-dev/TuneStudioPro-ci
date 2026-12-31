@@ -127,6 +127,12 @@ private:
         double tiltA1[2] = { 0.0, 0.0 }, tiltA2[2] = { 0.0, 0.0 };
         std::vector<double> delayInL, delayInR;
         int delayInPos = 0;
+        std::vector<double> modBufL, modBufR;
+        int modPos = 0;
+        double lfoPhase = 0.0;
+        double toneLpL = 0.0, toneLpR = 0.0;
+        double crushHoldL = 0.0, crushHoldR = 0.0;
+        int crushCount = 0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)
