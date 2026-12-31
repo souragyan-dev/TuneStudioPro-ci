@@ -186,7 +186,7 @@ TEST (realtime_mixer_volume_change_is_click_free)
         mixer.processBlock (pos, block, left.data() + b * block, right.data() + b * block);
     const float before = left[3 * block + block - 1];
 
-    RealtimeMixer::LivePatch patch;
+    LivePatch patch;
     patch.hasVolume = true;
     patch.volumeDb = -20.0;
     mixer.applyLive (track.id, patch);
