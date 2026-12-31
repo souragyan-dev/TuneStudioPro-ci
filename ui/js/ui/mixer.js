@@ -4,7 +4,7 @@
 import { el, makeKnob, makeFader, Meter, clamp, fmtDb, fmtPan } from '../controls.js';
 import * as actions from '../actions.js';
 import { TICKS_PER_QUARTER } from '../store.js';
-import { createTrackIcon, inferTrackIcon, hexToRgba } from '../icons.js';
+import { createTrackIcon, inferTrackIcon, hexToRgba, shade } from '../icons.js';
 import { openTrackStyleMenu } from './trackstyle.js';
 import { getPref } from '../prefs.js';
 
@@ -80,32 +80,39 @@ export function createMixerUI({ store, engine, app }) {
       onclick: () => { store.selectTrack(track.id); actions.addInsert(store, track.id, 'comp'); },
     }, '＋ Comp');
 
-    const sendInput = el('input', {
-      type: 'range', min: '0', max: '1', step: '0.01', value: String(track.sends?.reverb ?? 0),
-      title: `Reverb send ${Math.round((track.sends?.reverb ?? 0) * 100)}%`,
-      oninput: (e) => { engine.liveTrack(track.id, { send: Number(e.target.value) }); sendInput.title = `Reverb send ${Math.round(Number(e.target.value) * 100)}%`; },
-      onchange: (e) => actions.setSend(store, track.id, 'reverb', Number(e.target.value)),
+    const sendKnob = makeKnob({
+      value: track.sends?.reverb ?? 0, min: 0, max: 1, defaultValue: 0, small: true,
+      format: (v) => `${Math.round(v * 100)}%`, label: 'Reverb send',
+      onInput: (v) => engine.liveTrack(track.id, { send: v }),
+      onCommit: (v) => actions.setSend(store, track.id, 'reverb', v),
     });
 
-    const stripeBtn = el('button', {
-      class: 'strip-stripe-btn', title: 'Track color & icon',
-      onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: stripeBtn, focus: 'color' }); },
-    }, el('span', { class: 'strip-stripe', style: { background: track.color } }));
+    const band = el('button', {
+      class: 'strip-band', title: 'Track color & icon — click to change',
+      style: { background: `linear-gradient(180deg, ${shade(track.color, 0.2)} 0%, ${track.color} 46%, ${shade(track.color, -0.44)} 100%)` },
+      onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: band, focus: 'color' }); },
+    },
+    createTrackIcon(track.icon || inferTrackIcon(track), track.color, 22),
+    el('span', { class: 'strip-band-num' }, String(index + 1).padStart(2, '0')),
+    el('span', { class: 'strip-band-name', title: track.name }, track.name));
+
     const strip = el('div', {
       class: `strip console${store.selection.trackId === track.id ? ' selected' : ''}${getPref('colorizeStrips') ? ' colorized' : ''}`,
       dataset: { trackId: track.id },
       style: { '--strip-color': track.color, '--strip-tint': hexToRgba(track.color, 0.26) },
     },
-    stripeBtn,
-    el('div', { class: 'strip-head', onclick: () => store.selectTrack(track.id) },
-      createTrackIcon(track.icon || inferTrackIcon(track), track.color, 28),
-      el('div', { class: 'strip-name', title: `${index + 1} · ${track.name}` }, track.name),
+    band,
+    el('div', { class: 'strip-console' },
+      el('div', { class: 'console-knob' },
+        el('div', { class: 'knob-ring' }, panKnob.root),
+        el('span', { class: 'console-knob-label' }, 'PAN'),
+        el('span', { class: 'console-knob-value' }, fmtPan(track.pan))),
+      el('div', { class: 'console-knob' },
+        sendKnob.root,
+        el('span', { class: 'console-knob-label' }, 'SND'),
+        el('span', { class: 'console-knob-value' }, `${Math.round((track.sends?.reverb ?? 0) * 100)}%`)),
     ),
-    el('div', { class: 'strip-pan' },
-      el('div', { class: 'knob-ring' }, panKnob.root),
-      el('div', { class: 'mini-label' }, fmtPan(track.pan))),
     el('div', { class: 'strip-inserts' }, ...inserts, addInsert, addComp),
-    el('div', { class: 'strip-send' }, el('span', { class: 'mini-label' }, 'FX'), sendInput),
     el('div', { class: 'strip-body' },
       el('div', { class: 'strip-fader' }, fader.root, el('div', { class: 'fader-scale' })),
       el('div', { class: 'meter-bezel' }, meter.canvas)),
@@ -209,7 +216,7 @@ export function createMixerUI({ store, engine, app }) {
     });
     if (master) {
       master.meter.draw(meters.masterPeakL || 0, meters.masterPeakR || 0, now);
-      const fmt = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+      const fmt = (v) => (Number.isFinite(v) ? v.toFixed(1) : '−∞');
       master.lufsM.textContent = fmt(meters.lufsM);
       master.lufsS.textContent = fmt(meters.lufsS);
       master.lufsI.textContent = fmt(meters.lufsI);

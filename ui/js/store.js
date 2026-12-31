@@ -7,10 +7,14 @@ export const TICKS_PER_QUARTER = 960;
 export const SCHEMA_VERSION = 1;
 
 export const TRACK_COLORS = [
-  // Fender Studio Pro-style palette: warm console tones first, then cool and neutral
-  '#c98a4b', '#d6a24a', '#b98b5e', '#8c5a3c', '#6fa8c9', '#4a95c9', '#56b3c9', '#5fb3a5',
-  '#4f9d6e', '#8fbf7a', '#b3c25a', '#d0b45e', '#c9695f', '#d65a5a', '#b04a6e', '#c47fa8',
-  '#a48ad1', '#7f6ed6', '#5a78c9', '#9aa3ad', '#7b8794', '#5d6773', '#a89f8c', '#e0d8c6',
+  // Interleaved hues so consecutive tracks (and their mixer bands) stay distinct,
+  // the way Fender Studio Pro / Studio One assign track colours by default.
+  '#c98a4b', '#5a9bc9', '#7fb86e', '#c96a5f',
+  '#a48ad1', '#d2b04a', '#4fa79c', '#c47fa8',
+  '#d67e5b', '#6f8fd6', '#97b25a', '#b9546f',
+  '#56b3c9', '#bb7a3a', '#8b78c9', '#4f9d6e',
+  '#d65a77', '#3f8fc2', '#c9a23f', '#7a8f9e',
+  '#a86a4a', '#6fbfa8', '#b04a6e', '#8e77b5',
 ];
 
 let idCounter = 0;

@@ -121,6 +121,7 @@ export function createTimeline({ store, engine, app }) {
       const head = el('div', {
         class: `track-head${selected ? ' selected' : ''}`,
         dataset: { trackId: track.id },
+        style: { '--track-tint': hexToRgba(track.color, 0.22), '--track-tint-strong': hexToRgba(track.color, 0.38) },
         onclick: () => store.selectTrack(track.id),
       },
       colorBtn,

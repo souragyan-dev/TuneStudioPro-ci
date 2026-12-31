@@ -3,7 +3,7 @@
 const KEY = 'tune.prefs.v1';
 
 export const PREF_DEFAULTS = {
-  colorizeStrips: false,
+  colorizeStrips: true,
 };
 
 let cache = null;
