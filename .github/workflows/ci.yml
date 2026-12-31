@@ -2,6 +2,10 @@ name: CI
 
 on:
   push:
+    paths-ignore:
+      - "*.m4a"
+      - ".github/workflows/transcribe.yml"
+      - "transcript.md"
   pull_request:
 
 jobs:
