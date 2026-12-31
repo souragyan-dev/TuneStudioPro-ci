@@ -10,7 +10,7 @@ const COLORS = {
 export function prepareCanvas(canvas) {
   const parent = canvas.parentElement;
   const width = Math.max(10, (parent ? parent.clientWidth : canvas.clientWidth) || 320);
-  const height = canvas.clientHeight || Number(canvas.dataset.height) || 140;
+  const height = Number(canvas.dataset.height) || canvas.clientHeight || 140;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -235,4 +235,88 @@ export function liveScopePoints(analyserL, analyserR, count = 700) {
   const step = Math.max(1, Math.floor(size / count));
   for (let i = 0; i < size; i += step) points.push([l[i], r[i]]);
   return points;
+}
+
+
+/** Stereo balance meter (PAZ-style): value in dB, negative = left, positive = right. */
+export function drawBalance(canvas, balanceDb) {
+  const { ctx, w, h } = prepareCanvas(canvas);
+  const cx = w / 2;
+  const mid = h / 2;
+  ctx.strokeStyle = COLORS.grid;
+  ctx.beginPath(); ctx.moveTo(cx, 4); ctx.lineTo(cx, h - 4); ctx.stroke();
+  for (let i = -3; i <= 3; i++) {
+    const x = cx + (i / 3) * (w / 2 - 10);
+    ctx.beginPath(); ctx.moveTo(x, mid - 4); ctx.lineTo(x, mid + 4); ctx.stroke();
+  }
+  ctx.fillStyle = COLORS.text;
+  ctx.font = '9px ui-monospace, monospace';
+  ctx.fillText('L', 6, h - 4);
+  ctx.fillText('R', w - 14, h - 4);
+  if (!Number.isFinite(balanceDb)) return;
+  const clamped = Math.max(-12, Math.min(12, balanceDb));
+  const x = cx + (clamped / 12) * (w / 2 - 14);
+  const grad = ctx.createLinearGradient(0, mid, w, mid);
+  grad.addColorStop(0, 'rgba(111,197,201,0.7)');
+  grad.addColorStop(0.5, 'rgba(227,164,85,0.7)');
+  grad.addColorStop(1, 'rgba(111,197,201,0.7)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(Math.min(cx, x), mid - 5, Math.abs(x - cx) + 1, 10);
+  ctx.fillStyle = COLORS.amber;
+  ctx.beginPath(); ctx.moveTo(x, mid - 9); ctx.lineTo(x + 5, mid); ctx.lineTo(x, mid + 9); ctx.lineTo(x - 5, mid); ctx.closePath(); ctx.fill();
+}
+
+/** Loudness ladder (LM-2 / WLM style): horizontal bars on a LUFS scale. */
+export function drawLoudnessLadder(canvas, rows, options = {}) {
+  const { ctx, w, h } = prepareCanvas(canvas);
+  const left = 44, right = 46, top = 6;
+  const min = options.min ?? -42;
+  const max = options.max ?? 0;
+  const rowH = Math.max(8, (h - top * 2) / Math.max(1, rows.length));
+  const xFor = (v) => left + (w - left - right) * ((Math.max(min, Math.min(max, v)) - min) / (max - min));
+  // scale
+  ctx.strokeStyle = COLORS.grid;
+  ctx.font = '9px ui-monospace, monospace';
+  ctx.fillStyle = COLORS.text;
+  for (const mark of [-36, -24, -18, -14, -9, -6, -3, 0]) {
+    if (mark < min || mark > max) continue;
+    const x = xFor(mark);
+    ctx.beginPath(); ctx.moveTo(x + 0.5, top); ctx.lineTo(x + 0.5, h - top); ctx.stroke();
+    ctx.fillText(String(mark), x - 7, h - 1);
+  }
+  rows.forEach((row, index) => {
+    const y = top + index * rowH + 2;
+    const barH = Math.max(4, rowH - 5);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(left, y, w - left - right, barH);
+    if (Number.isFinite(row.value)) {
+      const zero = xFor(options.zero ?? min);
+      const x = xFor(row.value);
+      ctx.fillStyle = row.color || COLORS.amber;
+      ctx.fillRect(Math.min(zero, x), y, Math.abs(x - zero), barH);
+      ctx.fillStyle = COLORS.text;
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillText(row.value.toFixed(1), w - right + 4, y + barH - 1);
+    }
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '9px ui-monospace, monospace';
+    ctx.fillText(row.label, 3, y + barH - 1);
+  });
+}
+
+/** Small LED-style status lamp drawn on a canvas next to a readout. */
+export function drawLamp(canvas, ok) {
+  const size = 22;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = ok ? '#72d79a' : '#e05a4c';
+  ctx.beginPath(); ctx.arc(size / 2, size / 2, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath(); ctx.arc(size / 2 - 2, size / 2 - 2, 2, 0, Math.PI * 2); ctx.fill();
 }

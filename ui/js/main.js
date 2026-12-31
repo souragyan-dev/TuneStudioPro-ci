@@ -520,29 +520,27 @@ async function offerRecovery() {
   const saved = await readAutosave();
   if (!saved || !saved.project) return;
   const when = new Date(saved.savedAt).toLocaleString();
-  const dialog = openDialog({
-    title: 'Unsaved session found',
-    body: el('div', {},
-      el('div', { class: 'hint-text' }, `Tune Studio Pro found an autosave of "${saved.project.name}" from ${when}.`),
-    ),
-    footer: [
-      el('button', {
-        class: 'btn', onclick: () => { clearAutosave(); dialog.close(); },
-      }, 'Discard'),
-      el('button', {
-        class: 'btn active',
-        onclick: async () => {
-          dialog.close();
-          const project = saved.project;
-          await prepareMedia(project);
-          await restoreAutosaveMedia(project);
-          engine.sentSources.clear();
-          store.replaceProject(project, 'Autosave');
-          toast('Autosave restored');
-        },
-      }, 'Restore'),
-    ],
-  });
+  const banner = el('div', { class: 'recovery-banner' },
+    el('span', {}, `Autosave found: "${saved.project.name}" (${when})`),
+    el('button', {
+      class: 'btn sm',
+      onclick: () => { clearAutosave(); banner.remove(); },
+    }, 'Discard'),
+    el('button', {
+      class: 'btn sm active',
+      onclick: async () => {
+        banner.remove();
+        const project = saved.project;
+        await prepareMedia(project);
+        await restoreAutosaveMedia(project);
+        engine.sentSources.clear();
+        store.replaceProject(project, 'Autosave');
+        toast('Autosave restored');
+      },
+    }, 'Restore'),
+    el('button', { class: 'btn sm ghost', title: 'Keep working without restoring', onclick: () => banner.remove() }, '✕'),
+  );
+  document.body.append(banner);
 }
 
 async function main() {

@@ -82,7 +82,7 @@ export function createToolbar({ store, engine, app }) {
 
   const btnUndo = el('button', { class: 'tb-btn sm', title: 'Undo (Ctrl+Z)', onclick: () => app.undo() }, icon('undo'));
   const btnRedo = el('button', { class: 'tb-btn sm', title: 'Redo (Ctrl+Shift+Z)', onclick: () => app.redo() }, icon('redo'));
-  const btnHistory = el('button', { class: 'btn sm', title: 'Undo history', onclick: () => app.showHistory() }, 'History');
+  const btnHistory = el('button', { class: 'btn sm hide-narrow', title: 'Undo history', onclick: () => app.showHistory() }, 'History');
 
   const btnSave = el('button', { class: 'btn sm', onclick: () => app.saveProject() }, 'Save');
   const btnOpen = el('button', { class: 'btn sm', onclick: () => app.openProject() }, 'Open');

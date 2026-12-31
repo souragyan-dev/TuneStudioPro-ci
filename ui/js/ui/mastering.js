@@ -292,6 +292,7 @@ export function createMasteringView({ store, engine, app }) {
   }
 
   store.on('project', () => { if (!root.hidden) refresh(); });
+  store.on('view', () => { if (store.view === 'master') renderAnalysis(); });
   window.addEventListener('resize', () => { if (!root.hidden) renderAnalysis(); });
   refresh();
   return { tick, refresh };
