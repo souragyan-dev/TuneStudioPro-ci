@@ -517,7 +517,7 @@ void RealtimeMixer::setProject (const Project& project)
             else if (slot.type == "gate")
             {
                 insert.type = 3;
-                insert.p0 = slot.param0; insert.p1 = slot.param1;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
             }
             else if (slot.type == "delay")
             {
