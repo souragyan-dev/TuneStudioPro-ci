@@ -265,6 +265,9 @@ export function addInsert(store, trackId, type) {
     stereodelay: { name: 'Tune Stereo Delay', params: { timeLeftMs: 375, timeRightMs: 500, feedback: 0.4, mix: 0.35 } },
     plate: { name: 'Tune Plate', params: { size: 0.5, damp: 0.4, mix: 0.25 } },
     pitchshifter: { name: 'Tune Pitch Shift', params: { semitones: 0, mix: 1 } },
+    dyneq: { name: 'Tune Dynamic EQ', params: { freqHz: 2500, thresholdDb: -20, rangeDb: 8, q: 1.4 } },
+    lineareq: { name: 'Tune Linear EQ', params: { lowDb: 0, midDb: 0, highDb: 0 } },
+    spring: { name: 'Tune Spring', params: { decay: 0.5, tone: 0.5, mix: 0.25 } },
   };
   const preset = presets[type];
   if (!preset) return;
@@ -294,8 +297,7 @@ export function addPluginInsert(store, trackId, plugin) {
   });
 }
 
-export function setInsertLatency(store, insertId, latencySamples) {
-  let changed = false;
+export function setInsertLatency(store, insertId, latencySamples) {  let changed = false;
   for (const track of store.project.tracks) {
     const insert = track.inserts.find((i) => i.id === insertId);
     if (insert && insert.latencySamples !== latencySamples) changed = true;
@@ -341,6 +343,27 @@ export function setInsertParam(store, trackId, insertId, param, value, label = '
   });
 }
 
+/** Applies several insert parameters at once (plugin presets). */
+export function setInsertParams(store, trackId, insertId, params, label = 'Insert preset') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const insert = track?.inserts.find((i) => i.id === insertId);
+    if (insert) insert.params = { ...insert.params, ...params };
+  });
+}
+
+/** Creates (and arms in Read mode) an automation lane for an insert parameter. */
+export function armInsertAutomation(store, trackId, insertId, param) {
+  store.do('Automate insert parameter', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.automation = track.automation || {};
+    const key = `ins:${insertId}:${param}`;
+    if (!track.automation[key]) track.automation[key] = { mode: 'read', points: [] };
+    else if (track.automation[key].mode === 'off') track.automation[key].mode = 'read';
+  });
+}
+
 export function setSend(store, trackId, sendId, value, label = 'Edit send') {
   store.do(label, (draft) => {
     const track = draft.tracks.find((t) => t.id === trackId);
@@ -352,7 +375,10 @@ export function setSend(store, trackId, sendId, value, label = 'Edit send') {
 export function setAutomationMode(store, trackId, param, mode) {
   store.do('Automation mode', (draft) => {
     const track = draft.tracks.find((t) => t.id === trackId);
-    if (track?.automation?.[param]) track.automation[param].mode = mode;
+    if (!track) return;
+    track.automation = track.automation || {};
+    if (!track.automation[param]) track.automation[param] = { mode, points: [] };
+    track.automation[param].mode = mode;
   });
 }
 
@@ -392,7 +418,6 @@ export function clearAutomation(store, trackId, param) {
     if (track?.automation?.[param]) track.automation[param].points = [];
   });
 }
-
 export function projectDurationLabel(project) {
   return projectEndTicks(project);
 }

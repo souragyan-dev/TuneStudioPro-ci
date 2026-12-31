@@ -116,7 +116,7 @@ private:
 
     struct Insert
     {
-        int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander, 13 = multiband, 14 = stereo delay, 15 = plate, 16 = pitch shifter
+        int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander, 13 = multiband, 14 = stereo delay, 15 = plate, 16 = pitch shifter, 17 = dynamic EQ, 18 = linear-phase EQ, 19 = spring reverb
         bool bypassed = false;
         double p0 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
         double z1[3][2], z2[3][2];             // three biquad stages, two channels
@@ -145,6 +145,22 @@ private:
         std::vector<double> shiftBufL, shiftBufR;
         int shiftPos = 0, shiftSize = 0;
         double shiftPhase = 0.0;
+        struct ParamLane
+        {
+            int index = 0;
+            std::vector<std::pair<Tick, double>> points;
+        };
+        std::vector<ParamLane> automation;
+        std::vector<double> firKernel;
+        std::vector<double> firHistL, firHistR;
+        int firPos = 0;
+        double firLow = 1e9, firMid = 0.0, firHigh = 0.0;
+        std::vector<double> springL, springR;
+        int springSize = 0, springPos = 0;
+        std::vector<double> springApL[4], springApR[4];
+        int springApLen[4] = { 0, 0, 0, 0 };
+        int springApPosL[4] = { 0, 0, 0, 0 }, springApPosR[4] = { 0, 0, 0, 0 };
+        double springLpL = 0.0, springLpR = 0.0;
         Insert()
         {
             for (int stage = 0; stage < 3; ++stage)
@@ -200,7 +216,7 @@ private:
                      std::int64_t startSample, double* left, double* right) const;
     void renderNote (const Track& track, const Note& note, std::int64_t from, std::int64_t to,
                      std::int64_t startSample, double* left, double* right) const;
-    void processInserts (Track& track, double* left, double* right, int numFrames);
+    void processInserts (Track& track, double* left, double* right, int numFrames, double tickStart);
     void applyDelay (Track& track, double* data, int numFrames, bool rightChannel);
 
     double sampleRate = 48000.0;

@@ -101,6 +101,20 @@ class Biquad {
     this.a2 = (1 - alpha) / a0;
   }
 
+  /** RBJ 2nd-order band-pass with 0 dB peak gain (q sets the bandwidth). */
+  setBandpass(freq, q, sr) {
+    const w0 = (2 * Math.PI * freq) / sr;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = sw / (2 * q);
+    const a0 = 1 + alpha;
+    this.b0 = alpha / a0;
+    this.b1 = 0;
+    this.b2 = -alpha / a0;
+    this.a1 = (-2 * cw) / a0;
+    this.a2 = (1 - alpha) / a0;
+  }
+
   process(x) {
     const y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
@@ -347,7 +361,93 @@ function createInsertState(slot, sr) {
     const size = w + 8;
     return { type: 'pitchshifter', bufL: new Float32Array(size), bufR: new Float32Array(size), size, w, pos: 0, phase: 0 };
   }
+  if (slot.type === 'dyneq') {
+    return {
+      type: 'dyneq',
+      bp: [new Biquad(), new Biquad()],
+      bpApplied: '',
+      envDb: 0,
+      attackCoeff: 1 - Math.exp(-1 / (0.003 * sr)),
+      releaseCoeff: 1 - Math.exp(-1 / (0.08 * sr)),
+    };
+  }
+  if (slot.type === 'lineareq') {
+    const taps = 255;
+    return {
+      type: 'lineareq',
+      taps,
+      kernel: null,
+      applied: '',
+      histL: new Float64Array(taps),
+      histR: new Float64Array(taps),
+      pos: 0,
+    };
+  }
+  if (slot.type === 'spring') {
+    const size = Math.round(sr * 0.05);
+    const apBufL = [], apBufR = [], apLen = [], apPosL = [], apPosR = [];
+    for (const ms of [5.1, 7.3, 9.7, 12.1]) {
+      const len = Math.max(8, Math.round((ms / 1000) * sr));
+      apBufL.push(new Float32Array(len));
+      apBufR.push(new Float32Array(len));
+      apLen.push(len);
+      apPosL.push(0);
+      apPosR.push(0);
+    }
+    return {
+      type: 'spring',
+      bufL: new Float32Array(size), bufR: new Float32Array(size), bufSize: size, pos: 0,
+      lpL: 0, lpR: 0,
+      apBufL, apBufR, apLen, apPosL, apPosR,
+    };
+  }
   return { type: 'passthrough' };
+}
+
+/** Linear-phase EQ kernel: frequency-sampled RBJ magnitude response, Hann-windowed. */
+function designLinearPhaseKernel(lowDb, midDb, highDb, sr, taps) {
+  const half = (taps - 1) / 2;
+  const ls = new Biquad();
+  ls.setLowShelf(180, lowDb, sr);
+  const pk = new Biquad();
+  pk.setPeaking(1000, midDb, 0.9, sr);
+  const hs = new Biquad();
+  hs.setHighShelf(6500, highDb, sr);
+  const mag = (bq, z1r, z1i, z2r, z2i) => {
+    const nr = bq.b0 + bq.b1 * z1r + bq.b2 * z2r;
+    const ni = bq.b1 * z1i + bq.b2 * z2i;
+    const dr = 1 + bq.a1 * z1r + bq.a2 * z2r;
+    const di = bq.a1 * z1i + bq.a2 * z2i;
+    return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+  };
+  const h = new Float64Array(taps);
+  let dc = 1;
+  for (let n = 0; n < taps; n++) {
+    let sum = 0;
+    for (let k = 0; k <= half; k++) {
+      const w = (2 * Math.PI * k) / taps;
+      const z1r = Math.cos(-w), z1i = Math.sin(-w);
+      const z2r = Math.cos(-2 * w), z2i = Math.sin(-2 * w);
+      const m = mag(ls, z1r, z1i, z2r, z2i) * mag(pk, z1r, z1i, z2r, z2i) * mag(hs, z1r, z1i, z2r, z2i);
+      if (k === 0) {
+        dc = m;
+        sum += m;
+      } else if (k === half) {
+        sum += m * Math.cos((2 * Math.PI * k * (n - half)) / taps);
+      } else {
+        sum += 2 * m * Math.cos((2 * Math.PI * k * (n - half)) / taps);
+      }
+    }
+    const win = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (taps - 1));
+    h[n] = (sum / taps) * win;
+  }
+  let sumH = 0;
+  for (let n = 0; n < taps; n++) sumH += h[n];
+  if (Math.abs(sumH) > 1e-9) {
+    const scale = dc / sumH;
+    for (let n = 0; n < taps; n++) h[n] *= scale;
+  }
+  return h;
 }
 
 function configureEq(state, params, sr) {
@@ -467,6 +567,16 @@ export class Mixer {
       track.solo = !!patch.solo;
       this.anySolo = this.tracks.some((t2) => t2.solo);
     }
+    if ('inserts' in patch) {
+      for (const slot of patch.inserts) {
+        const target = track.inserts.find((i) => i.slot.id === slot.id);
+        if (!target || !slot.params) continue;
+        for (const [name, value] of Object.entries(slot.params)) {
+          target.baseParams[name] = value;
+          if (!target.lanes.some(([n]) => n === name)) target.slot.params[name] = value;
+        }
+      }
+    }
   }
 
   /** Live note from the on-screen keyboard or a MIDI controller. */
@@ -542,12 +652,24 @@ export class Mixer {
         : [],
       instrument: track.instrument || { type: 'synth', wave: 'saw' },
       sampler: track.instrument?.source ? this.sources.get(track.instrument.source) : null,
-      inserts: (track.inserts || []).map((slot) => ({
-        slot,
-        bypassed: !!slot.bypassed,
-        latency: Math.max(0, slot.latencySamples || 0),
-        state: createInsertState(slot, sr),
-      })),
+      inserts: (track.inserts || []).map((slot) => {
+        const lanes = [];
+        const prefix = `ins:${slot.id}:`;
+        for (const [key, lane] of Object.entries(track.automation || {})) {
+          if (!key.startsWith(prefix) || !lane || !lane.points || !lane.points.length) continue;
+          if (lane.mode === 'off') continue;
+          lanes.push([key.slice(prefix.length), lane.points]);
+        }
+        const base = { ...(slot.params || {}) };
+        return {
+          slot: { ...slot, params: { ...base } },
+          baseParams: base,
+          lanes,
+          bypassed: !!slot.bypassed,
+          latency: Math.max(0, slot.latencySamples || 0),
+          state: createInsertState(slot, sr),
+        };
+      }),
       latency: (track.inserts || []).reduce((sum, slot) => sum + (slot.bypassed ? 0 : Math.max(0, slot.latencySamples || 0)), 0),
       // de-zipper state: gain / pan ramp smoothly toward their targets
       smoothGain: null,
@@ -699,6 +821,12 @@ export class Mixer {
       // 3. inserts
       for (const insert of track.inserts) {
         if (insert.bypassed) continue;
+        if (insert.lanes.length) {
+          const tick = startSample * ticksPerSample;
+          for (const [name, points] of insert.lanes) {
+            insert.slot.params[name] = automationValueAt(points, tick);
+          }
+        }
         const state = insert.state;
         if (state.type === 'eq') {
           configureEq(state, insert.slot.params || {}, sr);
@@ -1097,6 +1225,110 @@ export class Mixer {
             state.pos = pos;
             state.phase = phase;
           }
+        } else if (state.type === 'dyneq') {
+          const params = insert.slot.params || {};
+          const freq = Math.max(80, Math.min(12000, params.freqHz ?? 2500));
+          const threshold = params.thresholdDb ?? -20;
+          const rangeDb = Math.max(0, Math.min(18, params.rangeDb ?? 8));
+          const q = Math.max(0.3, Math.min(6, params.q ?? 1.4));
+          const key = `${freq}:${q}`;
+          if (state.bpApplied !== key) {
+            state.bp[0].setBandpass(freq, q, sr);
+            state.bp[1].setBandpass(freq, q, sr);
+            state.bpApplied = key;
+          }
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            const bl = state.bp[0].process(dryL);
+            const br = state.bp[1].process(dryR);
+            const pk = Math.max(Math.abs(bl), Math.abs(br));
+            const db = pk > 1e-7 ? 20 * Math.log10(pk) : -140;
+            const over = db - threshold;
+            const targetDb = over > 0 ? -Math.min(rangeDb, over) : 0;
+            const coeff = targetDb < state.envDb ? state.attackCoeff : state.releaseCoeff;
+            state.envDb += (targetDb - state.envDb) * coeff;
+            const g = dbToGain(state.envDb);
+            trackL[i] = dryL + bl * (g - 1);
+            trackR[i] = dryR + br * (g - 1);
+          }
+        } else if (state.type === 'lineareq') {
+          const params = insert.slot.params || {};
+          const lowDb = params.lowDb ?? 0;
+          const midDb = params.midDb ?? 0;
+          const highDb = params.highDb ?? 0;
+          const key = `${lowDb}:${midDb}:${highDb}`;
+          if (state.applied !== key) {
+            state.kernel = designLinearPhaseKernel(lowDb, midDb, highDb, sr, state.taps);
+            state.applied = key;
+          }
+          const k = state.kernel;
+          const taps = state.taps;
+          const histL = state.histL;
+          const histR = state.histR;
+          let pos = state.pos;
+          for (let i = 0; i < frames; i++) {
+            histL[pos] = trackL[i];
+            histR[pos] = trackR[i];
+            let accL = 0;
+            let accR = 0;
+            let idx = pos;
+            for (let t = 0; t < taps; t++) {
+              accL += histL[idx] * k[t];
+              accR += histR[idx] * k[t];
+              idx -= 1;
+              if (idx < 0) idx = taps - 1;
+            }
+            trackL[i] = accL;
+            trackR[i] = accR;
+            pos += 1;
+            if (pos >= taps) pos = 0;
+          }
+          state.pos = pos;
+        } else if (state.type === 'spring') {
+          const params = insert.slot.params || {};
+          const decay = Math.max(0, Math.min(1, params.decay ?? 0.5));
+          const tone = Math.max(0, Math.min(1, params.tone ?? 0.5));
+          const mix = Math.max(0, Math.min(1, params.mix ?? 0.25));
+          const fb = 0.4 + 0.52 * decay;
+          const damp = 0.75 - 0.7 * tone;
+          const apG = 0.6;
+          const size = state.bufSize;
+          let pos = state.pos;
+          for (let i = 0; i < frames; i++) {
+            const dryL = trackL[i];
+            const dryR = trackR[i];
+            let inL = dryL;
+            let inR = dryR;
+            for (let k = 0; k < 4; k++) {
+              const len = state.apLen[k];
+              const apL = state.apBufL[k];
+              const apR = state.apBufR[k];
+              let pL = state.apPosL[k];
+              const readL = apL[(pL + 1) % len];
+              const outL = -apG * inL + readL;
+              apL[pL] = inL + apG * outL;
+              state.apPosL[k] = (pL + 1) % len;
+              inL = outL;
+              let pR = state.apPosR[k];
+              const readR = apR[(pR + 1) % len];
+              const outR = -apG * inR + readR;
+              apR[pR] = inR + apG * outR;
+              state.apPosR[k] = (pR + 1) % len;
+              inR = outR;
+            }
+            const rawL = state.bufL[pos];
+            const rawR = state.bufR[pos];
+            state.lpL = rawL * (1 - damp) + state.lpL * damp;
+            state.lpR = rawR * (1 - damp) + state.lpR * damp;
+            state.bufL[pos] = inL + state.lpL * fb;
+            state.bufR[pos] = inR + state.lpR * fb;
+            pos += 1;
+            if (pos >= size) pos = 0;
+            trackL[i] = dryL * (1 - mix) + state.lpL * mix;
+            trackR[i] = dryR * (1 - mix) + state.lpR * mix;
+          }
+          state.pos = pos;
         }
       }
 

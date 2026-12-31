@@ -9,6 +9,7 @@ import { dbToGain } from '../audio/mixer.js';
 import { PROCESSES } from '../audio/processing.js';
 import { toMusicXml, fromMusicXml, scoreText, buildPrintableScoreHtml } from '../musicxml.js';
 import { downloadBytes } from '../audio/wav.js';
+import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
 
 const AUTOMATION_MODES = [
   ['read', 'Read'], ['touch', 'Touch'], ['latch', 'Latch'], ['write', 'Write'], ['off', 'Off'],
@@ -467,15 +468,30 @@ export function createEditor({ store, engine, hostEl }) {
     return Math.max(projectEndTicks(project) + bar * 2, bar * 8);
   }
 
-  function valueToY(param, value, height) {
-    if (param === 'volume') return (1 - (value + 60) / 66) * height;
-    return (1 - (value + 1) / 2) * height;
+  /** Range and resting value of any automation lane (track or insert parameter). */
+  function autoLaneInfo(track, param) {
+    if (param === 'volume') return { min: -60, max: 6, base: track?.volumeDb ?? 0 };
+    if (param === 'pan') return { min: -1, max: 1, base: track?.pan ?? 0 };
+    if (param.startsWith('ins:')) {
+      const [, insertId, name] = param.split(':');
+      const insert = track?.inserts?.find((i) => i.id === insertId);
+      const def = insert ? (INSERT_PARAM_DEFS[insert.type] || []).find(([p]) => p === name) : null;
+      if (!def) return { min: 0, max: 1, base: 0 };
+      return { min: def[2], max: def[3], base: insert.params?.[name] ?? def[4] };
+    }
+    return { min: -1, max: 1, base: 0 };
   }
 
-  function yToValue(param, y, height) {
+  function valueToY(param, value, height, track) {
+    const info = autoLaneInfo(track, param);
+    const span = info.max - info.min || 1;
+    return (1 - clamp((value - info.min) / span, 0, 1)) * height;
+  }
+
+  function yToValue(param, y, height, track) {
+    const info = autoLaneInfo(track, param);
     const t = 1 - y / height;
-    if (param === 'volume') return clamp(-60 + t * 66, -60, 6);
-    return clamp(t * 2 - 1, -1, 1);
+    return clamp(info.min + t * (info.max - info.min), info.min, info.max);
   }
 
   function selectedAutomationTrack() {
@@ -511,11 +527,11 @@ export function createEditor({ store, engine, hostEl }) {
     }
 
     if (!track) return;
-    const baseValue = autoParam === 'volume' ? track.volumeDb : track.pan;
+    const baseValue = autoLaneInfo(track, autoParam).base;
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = 'rgba(255,255,255,0.18)';
     ctx.beginPath();
-    const baseY = valueToY(autoParam, baseValue, h);
+    const baseY = valueToY(autoParam, baseValue, h, track);
     ctx.moveTo(0, baseY);
     ctx.lineTo(w, baseY);
     ctx.stroke();
@@ -525,16 +541,16 @@ export function createEditor({ store, engine, hostEl }) {
     if (points.length) {
       ctx.beginPath();
       const first = points[0];
-      ctx.moveTo(0, valueToY(autoParam, first.value, h));
-      for (const p of points) ctx.lineTo((p.tick / range) * w, valueToY(autoParam, p.value, h));
-      ctx.lineTo(w, valueToY(autoParam, points[points.length - 1].value, h));
+      ctx.moveTo(0, valueToY(autoParam, first.value, h, track));
+      for (const p of points) ctx.lineTo((p.tick / range) * w, valueToY(autoParam, p.value, h, track));
+      ctx.lineTo(w, valueToY(autoParam, points[points.length - 1].value, h, track));
       ctx.strokeStyle = '#e3a455';
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
     for (const p of points) {
       const x = (p.tick / range) * w;
-      const y = valueToY(autoParam, p.value, h);
+      const y = valueToY(autoParam, p.value, h, track);
       ctx.beginPath();
       ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fillStyle = '#f6c27a';
@@ -560,8 +576,18 @@ export function createEditor({ store, engine, hostEl }) {
       trackSelect.append(option);
     }
 
+    const paramOptions = [['volume', 'Volume'], ['pan', 'Pan']];
+    if (track) {
+      for (const insert of track.inserts || []) {
+        for (const [name, label] of INSERT_PARAM_DEFS[insert.type] || []) {
+          paramOptions.push([`ins:${insert.id}:${name}`, `${insert.name} · ${label}`]);
+        }
+      }
+    }
+    if (!paramOptions.some(([value]) => value === autoParam)) autoParam = 'volume';
+
     const paramSelect = el('select', { class: 'input', style: { width: 'auto' }, onchange: (e) => { autoParam = e.target.value; localPoints = null; render(); } });
-    for (const [value, label] of [['volume', 'Volume'], ['pan', 'Pan']]) {
+    for (const [value, label] of paramOptions) {
       const option = el('option', { value }, label);
       if (value === autoParam) option.selected = true;
       paramSelect.append(option);
@@ -609,11 +635,11 @@ export function createEditor({ store, engine, hostEl }) {
     let hit = null;
     for (const p of localPoints) {
       const px = (p.tick / range) * w;
-      const py = valueToY(autoParam, p.value, h);
+      const py = valueToY(autoParam, p.value, h, track);
       if (Math.hypot(px - x, py - y) < 11) { hit = p; break; }
     }
     if (!hit) {
-      hit = { tick: store.snapTick((x / w) * range), value: yToValue(autoParam, y, h) };
+      hit = { tick: store.snapTick((x / w) * range), value: yToValue(autoParam, y, h, track) };
       localPoints.push(hit);
       localPoints.sort((a, b) => a.tick - b.tick);
     }
@@ -630,7 +656,7 @@ export function createEditor({ store, engine, hostEl }) {
     const y = clamp(event.clientY - rect.top, 0, rect.height);
     const range = automationRange();
     dragPoint.tick = store.snapTick((x / rect.width) * range);
-    dragPoint.value = yToValue(autoParam, y, rect.height);
+    dragPoint.value = yToValue(autoParam, y, rect.height, selectedAutomationTrack());
     drawAutomation();
   });
 
@@ -645,6 +671,8 @@ export function createEditor({ store, engine, hostEl }) {
     store.do('Edit automation', (draft) => {
       const t = draft.tracks.find((x) => x.id === trackId);
       if (!t) return;
+      t.automation = t.automation || {};
+      if (!t.automation[param]) t.automation[param] = { mode: 'read', points: [] };
       t.automation[param].points = points;
       if (t.automation[param].mode === 'off') t.automation[param].mode = 'read';
     });
@@ -666,7 +694,7 @@ export function createEditor({ store, engine, hostEl }) {
     let index = -1;
     points.forEach((p, i) => {
       const px = (p.tick / range) * w;
-      const py = valueToY(autoParam, p.value, h);
+      const py = valueToY(autoParam, p.value, h, track);
       if (Math.hypot(px - x, py - y) < 11) index = i;
     });
     if (index >= 0) actions.removeAutomationPoint(store, track.id, autoParam, index);

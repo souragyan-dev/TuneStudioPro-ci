@@ -587,3 +587,102 @@ TEST (realtime_mixer_multiband_stereodelay_plate_and_pitchshifter_inserts)
         CHECK (goertzel (220.0, total - 16384, 8192) > 10.0 * goertzel (440.0, total - 16384, 8192));
     }
 }
+
+TEST (realtime_mixer_dyneq_lineareq_spring_and_insert_automation)
+{
+    const int block = 512;
+    const int total = 96000;
+    const double twoPi = 6.283185307179586;
+
+    AudioBuffer sine1k (1, total), dcQuarter (1, total), burst (1, total);
+    for (int i = 0; i < total; ++i)
+    {
+        sine1k.channel (0)[i] = 0.5f * static_cast<float> (std::sin (twoPi * 1000.0 * i / 48000.0));
+        dcQuarter.channel (0)[i] = 0.25f;
+        burst.channel (0)[i] = i < 4800 ? 0.25f : 0.0f;
+    }
+
+    auto makeProject = [] (const char* source, const PluginSlot& slot)
+    {
+        Project p = makePlaybackProject();
+        Track t;
+        t.name = source;
+        t.inserts.push_back (slot);
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 8 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        p.tracks.push_back (t);
+        return p;
+    };
+
+    std::vector<float> left (total, 0.0f), right (total, 0.0f);
+    auto render = [&] (const Project& p, const char* source, const AudioBuffer& buffer)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        std::fill (left.begin(), left.end(), 0.0f);
+        std::fill (right.begin(), right.end(), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+
+    // Dynamic EQ: a 1 kHz tone 14 dB over the threshold is cut by the 12 dB range
+    {
+        PluginSlot slot;
+        slot.type = "dyneq"; slot.param0 = 1000.0; slot.param1 = -20.0; slot.param2 = 12.0; slot.param3 = 1.4;
+        render (makeProject ("sine", slot), "sine", sine1k);
+        double tail = 0.0;
+        for (int i = total - 4096; i < total; ++i)
+            tail += left[i] * left[i];
+        const double rms = std::sqrt (tail / 4096.0);
+        CHECK (rms > 0.04);
+        CHECK (rms < 0.09);
+    }
+
+    // Linear-phase EQ: +6 dB low shelf lifts DC by 1.995, flat leaves it at unity
+    {
+        PluginSlot slot;
+        slot.type = "lineareq"; slot.param0 = 6.0; slot.param1 = 0.0; slot.param2 = 0.0;
+        render (makeProject ("dc", slot), "dc", dcQuarter);
+        CHECK_NEAR (left[total - 1], 0.25 * std::pow (10.0, 6.0 / 20.0) * kCenter, 5e-3);
+        PluginSlot flat;
+        flat.type = "lineareq"; flat.param0 = 0.0; flat.param1 = 0.0; flat.param2 = 0.0;
+        render (makeProject ("dc", flat), "dc", dcQuarter);
+        CHECK_NEAR (left[total - 1], 0.25 * kCenter, 5e-3);
+    }
+
+    // Spring reverb: rings after the burst and decays, bounded and finite
+    {
+        PluginSlot slot;
+        slot.type = "spring"; slot.param0 = 0.5; slot.param1 = 0.5; slot.param2 = 1.0;
+        render (makeProject ("burst", slot), "burst", burst);
+        float peak = 0.0f, early = 0.0f, late = 0.0f;
+        bool finite = true;
+        for (int i = 0; i < total; ++i)
+        {
+            const float v = left[i];
+            if (! std::isfinite (v))
+                finite = false;
+            peak = std::max (peak, std::fabs (v));
+            if (i >= 12000 && i < 14048) early = std::max (early, std::fabs (v));
+            if (i >= 80000 && i < 82048) late = std::max (late, std::fabs (v));
+        }
+        CHECK (finite);
+        CHECK (peak < 1.5f);
+        CHECK (early > 1e-4f);
+        CHECK (late < early);
+    }
+
+    // Insert automation: a tilt lane ramps DC from 0 dB to +12 dB over two beats
+    {
+        PluginSlot slot;
+        slot.type = "tilt"; slot.param0 = 0.0;
+        slot.automation.emplace_back (0, AutomationLane { "read", { { 0, 0.0 }, { 1920, 12.0 } } });
+        render (makeProject ("dc", slot), "dc", dcQuarter);
+        CHECK_NEAR (left[512], 0.25 * kCenter, 0.01);
+        CHECK_NEAR (left[total - 1], 0.25 * std::pow (10.0, 12.0 / 20.0) * kCenter, 5e-3);
+    }
+}

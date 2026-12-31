@@ -72,6 +72,7 @@ struct PluginSlot
     bool bypassed = false;
     int latencySamples = 0;
     double param0 = 0.0, param1 = 0.0, param2 = 0.0, param3 = 0.0; ///< eq: low/mid/high dB · comp: threshold/ratio/makeup
+    std::vector<std::pair<int, AutomationLane>> automation; ///< (param index 0..3, lane)
 };
 
 /** A track of the arrangement. */

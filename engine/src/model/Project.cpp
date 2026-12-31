@@ -118,9 +118,62 @@ Clip clipFromJson (const Value& v)
     return clip;
 }
 
+Value laneToJson (const AutomationLane& lane);
+AutomationLane laneFromJson (const Value& v);
+
+/** Parameter names of the internal Tune plugins, in slot param order. */
+const std::vector<std::string>* paramNamesFor (const std::string& type)
+{
+    static const std::vector<std::pair<std::string, std::vector<std::string>>> table = {
+        { "eq", { "lowDb", "midDb", "highDb" } },
+        { "comp", { "thresholdDb", "ratio", "makeupDb" } },
+        { "gate", { "thresholdDb", "releaseMs" } },
+        { "tilt", { "tiltDb" } },
+        { "delay", { "timeMs", "feedback", "mix" } },
+        { "chorus", { "rateHz", "depthMs", "mix" } },
+        { "flanger", { "rateHz", "depthMs", "feedback" } },
+        { "distortion", { "driveDb", "tone", "mix" } },
+        { "bitcrusher", { "bits", "downsample", "mix" } },
+        { "phaser", { "rateHz", "depth", "mix" } },
+        { "deesser", { "freqHz", "thresholdDb", "rangeDb" } },
+        { "transient", { "attackDb", "sustainDb" } },
+        { "expander", { "thresholdDb", "ratio", "releaseMs" } },
+        { "multiband", { "thresholdDb", "ratio", "makeupDb" } },
+        { "stereodelay", { "timeLeftMs", "timeRightMs", "feedback", "mix" } },
+        { "plate", { "size", "damp", "mix" } },
+        { "pitchshifter", { "semitones", "mix" } },
+        { "dyneq", { "freqHz", "thresholdDb", "rangeDb", "q" } },
+        { "lineareq", { "lowDb", "midDb", "highDb" } },
+        { "spring", { "decay", "tone", "mix" } },
+    };
+    for (const auto& entry : table)
+        if (entry.first == type)
+            return &entry.second;
+    return nullptr;
+}
+
+int insertParamIndex (const std::string& type, const std::string& name)
+{
+    const auto* names = paramNamesFor (type);
+    if (names == nullptr)
+        return -1;
+    for (size_t i = 0; i < names->size(); ++i)
+        if ((*names)[i] == name)
+            return static_cast<int> (i);
+    return -1;
+}
+
+std::string insertParamName (const std::string& type, int index)
+{
+    const auto* names = paramNamesFor (type);
+    if (names == nullptr || index < 0 || static_cast<size_t> (index) >= names->size())
+        return {};
+    return (*names)[static_cast<size_t> (index)];
+}
+
 Value slotToJson (const PluginSlot& slot)
 {
-    return Value::object()
+    Value result = Value::object()
         .set ("id", Value::string (slot.id))
         .set ("name", Value::string (slot.name))
         .set ("format", Value::string (slot.format))
@@ -131,6 +184,18 @@ Value slotToJson (const PluginSlot& slot)
         .set ("param1", Value::number (slot.param1))
         .set ("param2", Value::number (slot.param2))
         .set ("param3", Value::number (slot.param3));
+    if (! slot.automation.empty())
+    {
+        auto automation = Value::object();
+        for (const auto& entry : slot.automation)
+        {
+            const std::string name = insertParamName (slot.type, entry.first);
+            if (! name.empty())
+                automation.set (name, laneToJson (entry.second));
+        }
+        result.set ("automation", std::move (automation));
+    }
+    return result;
 }
 
 PluginSlot slotFromJson (const Value& v)
@@ -246,6 +311,35 @@ PluginSlot slotFromJson (const Value& v)
         {
             slot.param0 = readDouble (*params, "semitones", slot.param0);
             slot.param1 = readDouble (*params, "mix", slot.param1);
+        }
+        else if (slot.type == "dyneq")
+        {
+            slot.param0 = readDouble (*params, "freqHz", slot.param0);
+            slot.param1 = readDouble (*params, "thresholdDb", slot.param1);
+            slot.param2 = readDouble (*params, "rangeDb", slot.param2);
+            slot.param3 = readDouble (*params, "q", slot.param3);
+        }
+        else if (slot.type == "lineareq")
+        {
+            slot.param0 = readDouble (*params, "lowDb", slot.param0);
+            slot.param1 = readDouble (*params, "midDb", slot.param1);
+            slot.param2 = readDouble (*params, "highDb", slot.param2);
+        }
+        else if (slot.type == "spring")
+        {
+            slot.param0 = readDouble (*params, "decay", slot.param0);
+            slot.param1 = readDouble (*params, "tone", slot.param1);
+            slot.param2 = readDouble (*params, "mix", slot.param2);
+        }
+    }
+    if (const auto* automation = v.find ("automation"); automation != nullptr && automation->isObject())
+    {
+        for (const auto& member : automation->members())
+        {
+            const int index = insertParamIndex (slot.type, member.first);
+            if (index < 0 || ! member.second.isObject())
+                continue;
+            slot.automation.emplace_back (index, laneFromJson (member.second));
         }
     }
     return slot;

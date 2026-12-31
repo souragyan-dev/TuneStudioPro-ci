@@ -10,6 +10,8 @@ import { TEMPLATES, applyTemplate } from './templates.js';
 import { addAdrCue, updateAdrCue, removeAdrCue, seekToCue } from './post.js';
 import { exportExchange, importExchange } from './exchange.js';
 import { barTicks } from './store.js';
+import { INSERT_PARAM_DEFS } from './audio/insertparams.js';
+import { getPresets, savePreset, deletePreset } from './audio/pluginpresets.js';
 
 const SNAPSHOT_KEY = 'tune.snapshots.v1';
 
@@ -457,90 +459,6 @@ export function openSessionDialog({ store, hostBridge, app, engine }) {
 
 
 // ── internal plugin window (Tune EQ / Tune Comp) ──────────────────────────
-const INSERT_PARAM_DEFS = {
-  eq: [
-    ['lowDb', 'Low 180 Hz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
-    ['midDb', 'Mid 1 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
-    ['highDb', 'High 6.5 kHz', -15, 15, 0, (v) => `${fmtDb(v)} dB`],
-  ],
-  comp: [
-    ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
-    ['ratio', 'Ratio', 1, 20, 4, (v) => `${v.toFixed(1)}:1`],
-    ['makeupDb', 'Makeup', 0, 24, 0, (v) => `+${v.toFixed(1)} dB`],
-  ],
-  gate: [
-    ['thresholdDb', 'Threshold', -70, 0, -40, (v) => `${fmtDb(v)} dB`],
-    ['releaseMs', 'Release', 5, 1000, 150, (v) => `${Math.round(v)} ms`],
-  ],
-  tilt: [
-    ['tiltDb', 'Tilt (bass ↔ treble)', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
-  ],
-  delay: [
-    ['timeMs', 'Time', 1, 2000, 250, (v) => `${Math.round(v)} ms`],
-    ['feedback', 'Feedback', 0, 0.95, 0.35, (v) => `${Math.round(v * 100)}%`],
-    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
-  ],
-  chorus: [
-    ['rateHz', 'Rate', 0.05, 5, 0.8, (v) => `${v.toFixed(2)} Hz`],
-    ['depthMs', 'Depth', 0, 10, 3, (v) => `${v.toFixed(1)} ms`],
-    ['mix', 'Mix', 0, 1, 0.35, (v) => `${Math.round(v * 100)}%`],
-  ],
-  flanger: [
-    ['rateHz', 'Rate', 0.05, 5, 0.25, (v) => `${v.toFixed(2)} Hz`],
-    ['depthMs', 'Depth', 0, 8, 3, (v) => `${v.toFixed(1)} ms`],
-    ['feedback', 'Feedback', 0, 0.9, 0.5, (v) => `${Math.round(v * 100)}%`],
-  ],
-  distortion: [
-    ['driveDb', 'Drive', 0, 36, 12, (v) => `+${v.toFixed(1)} dB`],
-    ['tone', 'Tone', 0, 1, 0.7, (v) => `${Math.round(v * 100)}%`],
-    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
-  ],
-  bitcrusher: [
-    ['bits', 'Bits', 1, 16, 8, (v) => `${Math.round(v)} bit`],
-    ['downsample', 'Downsample', 1, 32, 1, (v) => `÷${Math.round(v)}`],
-    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
-  ],
-  phaser: [
-    ['rateHz', 'Rate', 0.05, 5, 0.5, (v) => `${v.toFixed(2)} Hz`],
-    ['depth', 'Depth', 0, 1, 0.7, (v) => `${Math.round(v * 100)}%`],
-    ['mix', 'Mix', 0, 1, 0.5, (v) => `${Math.round(v * 100)}%`],
-  ],
-  deesser: [
-    ['freqHz', 'Freq', 1500, 12000, 6000, (v) => `${(v / 1000).toFixed(1)} kHz`],
-    ['thresholdDb', 'Threshold', -40, 0, -18, (v) => `${fmtDb(v)} dB`],
-    ['rangeDb', 'Range', 0, 24, 10, (v) => `${Math.round(v)} dB`],
-  ],
-  transient: [
-    ['attackDb', 'Attack', -12, 12, 6, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
-    ['sustainDb', 'Sustain', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`],
-  ],
-  expander: [
-    ['thresholdDb', 'Threshold', -70, 0, -40, (v) => `${fmtDb(v)} dB`],
-    ['ratio', 'Ratio', 1, 10, 2, (v) => `${v.toFixed(1)}:1`],
-    ['releaseMs', 'Release', 20, 1000, 120, (v) => `${Math.round(v)} ms`],
-  ],
-  multiband: [
-    ['thresholdDb', 'Threshold', -50, 0, -18, (v) => `${fmtDb(v)} dB`],
-    ['ratio', 'Ratio', 1, 10, 3, (v) => `${v.toFixed(1)}:1`],
-    ['makeupDb', 'Makeup', 0, 12, 0, (v) => `+${v.toFixed(1)} dB`],
-  ],
-  stereodelay: [
-    ['timeLeftMs', 'Left time', 1, 2000, 375, (v) => `${Math.round(v)} ms`],
-    ['timeRightMs', 'Right time', 1, 2000, 500, (v) => `${Math.round(v)} ms`],
-    ['feedback', 'Feedback', 0, 0.9, 0.4, (v) => `${Math.round(v * 100)}%`],
-    ['mix', 'Mix', 0, 1, 0.35, (v) => `${Math.round(v * 100)}%`],
-  ],
-  plate: [
-    ['size', 'Size', 0, 1, 0.5, (v) => `${Math.round(v * 100)}%`],
-    ['damp', 'Damp', 0, 1, 0.4, (v) => `${Math.round(v * 100)}%`],
-    ['mix', 'Mix', 0, 1, 0.25, (v) => `${Math.round(v * 100)}%`],
-  ],
-  pitchshifter: [
-    ['semitones', 'Semitones', -12, 12, 0, (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} st`],
-    ['mix', 'Mix', 0, 1, 1, (v) => `${Math.round(v * 100)}%`],
-  ],
-};
-
 /** Opens the plugin window for an internal insert (real DSP parameters). */
 export function openInsertDialog({ store, engine, trackId, insertId }) {
   const body = el('div');
@@ -561,17 +479,71 @@ export function openInsertDialog({ store, engine, trackId, insertId }) {
       body.append(el('div', { class: 'hint-text' }, 'Open this plugin in its own window (VST3 / AU plugin editor).'));
       return;
     }
+
+    // preset bar: factory + user presets, save / delete
+    const presets = getPresets(insert.type);
+    const presetSelect = el('select', { class: 'input', style: { flex: '1', minWidth: '0' } });
+    presetSelect.append(el('option', { value: '' }, 'Presets…'));
+    for (const preset of presets) {
+      const option = el('option', { value: preset.name }, preset.user ? `${preset.name} · user` : preset.name);
+      presetSelect.append(option);
+    }
+    presetSelect.onchange = () => {
+      const preset = presets.find((p) => p.name === presetSelect.value);
+      if (!preset) return;
+      actions.setInsertParams(store, track.id, insert.id, preset.params, `Preset ${preset.name}`);
+      render();
+    };
+    const presetRow = el('div', { class: 'insp-row', style: { marginBottom: '10px', gap: '6px' } },
+      el('span', { class: 'mini-label' }, 'Preset'), presetSelect,
+      el('button', {
+        class: 'btn sm',
+        onclick: () => {
+          promptDialog('Save preset', 'Preset name', `${insert.name} custom`, (name) => {
+            savePreset(insert.type, name, insert.params || {});
+            toast(`Preset "${name}" saved`);
+            render();
+          });
+        },
+      }, 'Save'),
+      el('button', {
+        class: 'btn sm',
+        onclick: () => {
+          const preset = presets.find((p) => p.name === presetSelect.value);
+          if (!preset || !preset.user) { toast('Pick one of your own presets first'); return; }
+          deletePreset(insert.type, preset.name);
+          toast(`Preset "${preset.name}" removed`);
+          render();
+        },
+      }, 'Delete'),
+    );
+
     body.append(
       el('div', { class: 'hint-text', style: { marginBottom: '8px' } },
         `${track.name} · ${insert.name}${insert.bypassed ? ' · bypassed' : ''}`),
+      presetRow,
       el('div', { class: 'insert-dialog-grid' },
         ...defs.map(([param, label, min, max, def, fmt]) => {
+          const laneKey = `ins:${insert.id}:${param}`;
+          const automated = !!track.automation?.[laneKey] && track.automation[laneKey].mode !== 'off';
           const knob = makeKnob({
             value: insert.params?.[param] ?? def, min, max, defaultValue: def, bipolar: min < 0, format: fmt,
             onInput: () => engine.liveTrack(track.id, { inserts: track.inserts }),
             onCommit: (v) => actions.setInsertParam(store, track.id, insert.id, param, v, `Insert ${insert.name}`),
           });
-          return el('div', { class: 'insert-knob' }, knob.root, el('div', { class: 'mini-label' }, label));
+          const autoBtn = el('button', {
+            class: `btn sm ghost${automated ? ' active' : ''}`,
+            title: automated ? 'Automation armed — edit in the Automation tab' : 'Arm automation for this parameter',
+            onclick: () => {
+              actions.armInsertAutomation(store, track.id, insert.id, param);
+              toast(`${insert.name} · ${label} added to Automation`);
+              render();
+            },
+          }, 'A');
+          return el('div', { class: 'insert-knob' },
+            knob.root,
+            el('div', { class: 'mini-label', style: { display: 'flex', alignItems: 'center', gap: '4px', justifyContent: 'center' } },
+              label, autoBtn));
         })),
     );
   };

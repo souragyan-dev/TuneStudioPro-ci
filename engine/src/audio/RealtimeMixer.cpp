@@ -169,6 +169,78 @@ BiquadCoeffs lowpass (double freq, double q, double sampleRate) noexcept
     return c;
 }
 
+BiquadCoeffs bandpass (double freq, double q, double sampleRate) noexcept
+{
+    const double w0 = 2.0 * kPiMixer * freq / sampleRate;
+    const double cw = std::cos (w0);
+    const double sw = std::sin (w0);
+    const double alpha = sw / (2.0 * q);
+    const double a0 = 1.0 + alpha;
+    BiquadCoeffs c;
+    c.b0 = alpha / a0;
+    c.b1 = 0.0;
+    c.b2 = -alpha / a0;
+    c.a1 = (-2.0 * cw) / a0;
+    c.a2 = (1.0 - alpha) / a0;
+    return c;
+}
+
+/** Linear-phase EQ kernel: frequency-sampled RBJ magnitude response, Hann-windowed. */
+std::vector<double> designLinearPhaseKernel (double lowDb, double midDb, double highDb, double sampleRate, int taps)
+{
+    const int half = (taps - 1) / 2;
+    const BiquadCoeffs ls = lowShelf (180.0, lowDb, sampleRate);
+    const BiquadCoeffs pk = peaking (1000.0, midDb, 0.9, sampleRate);
+    const BiquadCoeffs hs = highShelf (6500.0, highDb, sampleRate);
+    auto mag = [] (const BiquadCoeffs& bq, double z1r, double z1i, double z2r, double z2i)
+    {
+        const double nr = bq.b0 + bq.b1 * z1r + bq.b2 * z2r;
+        const double ni = bq.b1 * z1i + bq.b2 * z2i;
+        const double dr = 1.0 + bq.a1 * z1r + bq.a2 * z2r;
+        const double di = bq.a1 * z1i + bq.a2 * z2i;
+        return std::sqrt ((nr * nr + ni * ni) / (dr * dr + di * di));
+    };
+    std::vector<double> h (static_cast<size_t> (taps), 0.0);
+    double dc = 1.0;
+    for (int n = 0; n < taps; ++n)
+    {
+        double sum = 0.0;
+        for (int k = 0; k <= half; ++k)
+        {
+            const double w = 2.0 * kPiMixer * k / static_cast<double> (taps);
+            const double z1r = std::cos (-w), z1i = std::sin (-w);
+            const double z2r = std::cos (-2.0 * w), z2i = std::sin (-2.0 * w);
+            const double m = mag (ls, z1r, z1i, z2r, z2i) * mag (pk, z1r, z1i, z2r, z2i) * mag (hs, z1r, z1i, z2r, z2i);
+            const double angle = 2.0 * kPiMixer * k * (n - half) / static_cast<double> (taps);
+            if (k == 0)
+            {
+                dc = m;
+                sum += m;
+            }
+            else if (k == half)
+            {
+                sum += m * std::cos (angle);
+            }
+            else
+            {
+                sum += 2.0 * m * std::cos (angle);
+            }
+        }
+        const double win = 0.5 - 0.5 * std::cos (2.0 * kPiMixer * n / static_cast<double> (taps - 1));
+        h[static_cast<size_t> (n)] = (sum / static_cast<double> (taps)) * win;
+    }
+    double sumH = 0.0;
+    for (double v : h)
+        sumH += v;
+    if (std::fabs (sumH) > 1e-9)
+    {
+        const double scale = dc / sumH;
+        for (double& v : h)
+            v *= scale;
+    }
+    return h;
+}
+
 inline double biquadProcess (double& z1, double& z2, const double* b, const double* a, double x) noexcept
 {
     const double y = b[0] * x + z1;
@@ -501,12 +573,36 @@ void RealtimeMixer::setProject (const Project& project)
                 insert.type = 16;
                 insert.p0 = slot.param0; insert.p1 = slot.param1;
             }
+            else if (slot.type == "dyneq")
+            {
+                insert.type = 17;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2; insert.p3 = slot.param3;
+            }
+            else if (slot.type == "lineareq")
+            {
+                insert.type = 18;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
+            else if (slot.type == "spring")
+            {
+                insert.type = 19;
+                insert.p0 = slot.param0; insert.p1 = slot.param1; insert.p2 = slot.param2;
+            }
             else
             {
                 continue; // plugin slots are processed through trackProcessor
             }
             insert.p3 = slot.param3;
             insert.bypassed = slot.bypassed;
+            for (const auto& entry : slot.automation)
+            {
+                if (entry.second.mode == "off" || entry.second.points.empty())
+                    continue;
+                Insert::ParamLane lane;
+                lane.index = entry.first;
+                lane.points = entry.second.points;
+                insert.automation.push_back (std::move (lane));
+            }
             track.inserts.push_back (insert);
         }
 
@@ -672,12 +768,22 @@ void RealtimeMixer::renderNote (const Track& track, const Note& note, std::int64
     }
 }
 
-void RealtimeMixer::processInserts (Track& track, double* left, double* right, int numFrames)
+void RealtimeMixer::processInserts (Track& track, double* left, double* right, int numFrames, double tickStart)
 {
     for (auto& insert : track.inserts)
     {
         if (insert.bypassed)
             continue;
+        for (const auto& lane : insert.automation)
+        {
+            if (lane.points.empty())
+                continue;
+            const double value = automationAt (lane.points, tickStart);
+            if (lane.index == 0) insert.p0 = value;
+            else if (lane.index == 1) insert.p1 = value;
+            else if (lane.index == 2) insert.p2 = value;
+            else if (lane.index == 3) insert.p3 = value;
+        }
 
         if (insert.type == 0)
         {
@@ -1165,6 +1271,127 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 }
             }
         }
+        else if (insert.type == 17)
+        {
+            const double freq = std::max (80.0, std::min (12000.0, insert.p0 > 0.0 ? insert.p0 : 2500.0));
+            const double threshold = insert.p1;
+            const double rangeDb = std::max (0.0, std::min (18.0, insert.p2));
+            const double q = std::max (0.3, std::min (6.0, insert.p3 > 0.0 ? insert.p3 : 1.4));
+            const BiquadCoeffs bpC = bandpass (freq, q, sampleRate);
+            const double bpB[3] = { bpC.b0, bpC.b1, bpC.b2 };
+            const double bpA[2] = { bpC.a1, bpC.a2 };
+            const double attackCoeff = 1.0 - std::exp (-1.0 / (0.003 * sampleRate));
+            const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.08 * sampleRate));
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                const double bl = biquadProcess (insert.z1[0][0], insert.z2[0][0], bpB, bpA, dryL);
+                const double br = biquadProcess (insert.z1[0][1], insert.z2[0][1], bpB, bpA, dryR);
+                const double pk = std::max (std::fabs (bl), std::fabs (br));
+                const double db = pk > 1e-7 ? 20.0 * std::log10 (pk) : -140.0;
+                const double over = db - threshold;
+                const double targetDb = over > 0.0 ? -std::min (rangeDb, over) : 0.0;
+                const double coeff = targetDb < insert.env ? attackCoeff : releaseCoeff;
+                insert.env += (targetDb - insert.env) * coeff;
+                const double g = gainFromDb (insert.env);
+                left[i] = dryL + bl * (g - 1.0);
+                right[i] = dryR + br * (g - 1.0);
+            }
+        }
+        else if (insert.type == 18)
+        {
+            const double lowDb = insert.p0, midDb = insert.p1, highDb = insert.p2;
+            const int taps = 255;
+            if (std::fabs (insert.firLow - lowDb) > 1e-9 || std::fabs (insert.firMid - midDb) > 1e-9
+                || std::fabs (insert.firHigh - highDb) > 1e-9 || static_cast<int> (insert.firKernel.size()) != taps)
+            {
+                insert.firKernel = designLinearPhaseKernel (lowDb, midDb, highDb, sampleRate, taps);
+                insert.firHistL.assign (static_cast<size_t> (taps), 0.0);
+                insert.firHistR.assign (static_cast<size_t> (taps), 0.0);
+                insert.firPos = 0;
+                insert.firLow = lowDb; insert.firMid = midDb; insert.firHigh = highDb;
+            }
+            const double* k = insert.firKernel.data();
+            int pos = insert.firPos;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                insert.firHistL[static_cast<size_t> (pos)] = left[i];
+                insert.firHistR[static_cast<size_t> (pos)] = right[i];
+                double accL = 0.0, accR = 0.0;
+                int idx = pos;
+                for (int t = 0; t < taps; ++t)
+                {
+                    accL += insert.firHistL[static_cast<size_t> (idx)] * k[t];
+                    accR += insert.firHistR[static_cast<size_t> (idx)] * k[t];
+                    if (--idx < 0) idx = taps - 1;
+                }
+                left[i] = accL;
+                right[i] = accR;
+                if (++pos >= taps) pos = 0;
+            }
+            insert.firPos = pos;
+        }
+        else if (insert.type == 19)
+        {
+            const double decay = std::max (0.0, std::min (1.0, insert.p0));
+            const double tone = std::max (0.0, std::min (1.0, insert.p1));
+            const double mix = std::max (0.0, std::min (1.0, insert.p2));
+            const double fb = 0.4 + 0.52 * decay;
+            const double damp = 0.75 - 0.7 * tone;
+            const double apG = 0.6;
+            const int size = std::max (256, static_cast<int> (std::lround (sampleRate * 0.05)));
+            if (insert.springSize != size)
+            {
+                insert.springL.assign (static_cast<size_t> (size), 0.0);
+                insert.springR.assign (static_cast<size_t> (size), 0.0);
+                insert.springPos = 0;
+                insert.springSize = size;
+                static const double apMs[4] = { 5.1, 7.3, 9.7, 12.1 };
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int len = std::max (8, static_cast<int> (std::lround ((apMs[k] / 1000.0) * sampleRate)));
+                    insert.springApLen[k] = len;
+                    insert.springApL[k].assign (static_cast<size_t> (len), 0.0);
+                    insert.springApR[k].assign (static_cast<size_t> (len), 0.0);
+                    insert.springApPosL[k] = 0;
+                    insert.springApPosR[k] = 0;
+                }
+            }
+            int pos = insert.springPos;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const double dryL = left[i], dryR = right[i];
+                double inL = dryL, inR = dryR;
+                for (int k = 0; k < 4; ++k)
+                {
+                    const int len = insert.springApLen[k];
+                    auto& apL = insert.springApL[k];
+                    auto& apR = insert.springApR[k];
+                    const int pL = insert.springApPosL[k];
+                    const double readL = apL[static_cast<size_t> ((pL + 1) % len)];
+                    const double outL = -apG * inL + readL;
+                    apL[static_cast<size_t> (pL)] = inL + apG * outL;
+                    insert.springApPosL[k] = (pL + 1) % len;
+                    inL = outL;
+                    const int pR = insert.springApPosR[k];
+                    const double readR = apR[static_cast<size_t> ((pR + 1) % len)];
+                    const double outR = -apG * inR + readR;
+                    apR[static_cast<size_t> (pR)] = inR + apG * outR;
+                    insert.springApPosR[k] = (pR + 1) % len;
+                    inR = outR;
+                }
+                const double rawL = insert.springL[static_cast<size_t> (pos)];
+                const double rawR = insert.springR[static_cast<size_t> (pos)];
+                insert.springLpL = rawL * (1.0 - damp) + insert.springLpL * damp;
+                insert.springLpR = rawR * (1.0 - damp) + insert.springLpR * damp;
+                insert.springL[static_cast<size_t> (pos)] = inL + insert.springLpL * fb;
+                insert.springR[static_cast<size_t> (pos)] = inR + insert.springLpR * fb;
+                if (++pos >= size) pos = 0;
+                left[i] = dryL * (1.0 - mix) + insert.springLpL * mix;
+                right[i] = dryR * (1.0 - mix) + insert.springLpR * mix;
+            }
+            insert.springPos = pos;
+        }
     }
 }
 
@@ -1279,7 +1506,7 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
             }
         }
 
-        processInserts (track, left, right, numFrames);
+        processInserts (track, left, right, numFrames, static_cast<double> (startSample) * ticksPerSample);
 
         if (trackProcessor)
         {
