@@ -9,6 +9,7 @@ import { downloadBytes, createZip } from './audio/wav.js';
 import { TEMPLATES, applyTemplate } from './templates.js';
 import { addAdrCue, updateAdrCue, removeAdrCue, seekToCue } from './post.js';
 import { exportExchange, importExchange } from './exchange.js';
+import { exportAaf, importAaf } from './aaf.js';
 import { barTicks } from './store.js';
 import { INSERT_PARAM_DEFS } from './audio/insertparams.js';
 import { getPresets, savePreset, deletePreset } from './audio/pluginpresets.js';
@@ -443,6 +444,45 @@ export function openSessionDialog({ store, hostBridge, app, engine }) {
       }, 'Export exchange (ZIP)'),
       el('button', { class: 'btn sm', onclick: () => exchangeInput.click() }, 'Import exchange (ZIP)'),
       exchangeInput,
+    ));
+
+    // AAF / OMF container export & import
+    const aafInput = el('input', {
+      type: 'file', accept: '.aaf,.omf,application/octet-stream', style: { display: 'none' },
+      onchange: async () => {
+        const file = aafInput.files[0];
+        aafInput.value = '';
+        if (!file) return;
+        try {
+          const report = await importAaf(store, new Uint8Array(await file.arrayBuffer()));
+          toast(`${report.format}: +${report.addedTracks} tracks, +${report.addedClips} clips${report.skipped.length ? ` · skipped ${report.skipped.length}` : ''}`);
+          if (report.warnings.length) toast(report.warnings[0]);
+          refresh();
+        } catch (error) {
+          toast(`AAF/OMF import failed: ${error.message}`);
+        }
+      },
+    });
+    body.append(el('div', { class: 'insp-row', style: { flexWrap: 'wrap', marginTop: '6px' } },
+      el('button', {
+        class: 'btn sm',
+        onclick: async () => {
+          toast('Writing AAF…');
+          await new Promise((r) => setTimeout(r, 20));
+          toast('AAF written');
+          await exportAaf(store, { container: 'aaf' });
+        },
+      }, 'Export AAF'),
+      el('button', {
+        class: 'btn sm',
+        onclick: async () => {
+          toast('Writing OMF…');
+          await new Promise((r) => setTimeout(r, 20));
+          await exportAaf(store, { container: 'omf' });
+        },
+      }, 'Export OMF'),
+      el('button', { class: 'btn sm', onclick: () => aafInput.click() }, 'Import AAF / OMF (.aaf/.omf)'),
+      aafInput,
     ));
   };
 

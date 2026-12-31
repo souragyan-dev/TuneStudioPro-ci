@@ -755,3 +755,86 @@ TEST (realtime_mixer_microtonal_tuning)
     const auto baroque = renderNoteAt (432.0, 0.0, 0.0);
     CHECK (energyAt (baroque, 432.0) > 10.0 * energyAt (baroque, 440.0));
 }
+
+TEST (realtime_mixer_bus_vca_and_track_delay)
+{
+    const int block = 512;
+    const int total = 24000;
+
+    auto makeTrack = [] (const char* id, const char* name, const char* source)
+    {
+        Track t;
+        t.id = id;
+        t.name = name;
+        Clip clip;
+        clip.source = source;
+        clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+        t.clips.push_back (clip);
+        return t;
+    };
+
+    const AudioBuffer dc = makeConst (1, 48000, 0.25f);
+    AudioBuffer burst (1, 48000);
+    for (int i = 0; i < 4800; ++i)
+        burst.channel (0)[i] = 0.25f;
+
+    auto renderMix = [&] (const Project& p, const AudioBuffer& buffer, const char* source,
+                          std::vector<float>& left)
+    {
+        RealtimeMixer mixer;
+        mixer.prepare (p.sampleRate);
+        mixer.setSource (source, std::make_shared<const AudioBuffer> (buffer));
+        mixer.setProject (p);
+        left.assign (static_cast<size_t> (total), 0.0f);
+        std::vector<float> right (static_cast<size_t> (total), 0.0f);
+        for (int pos = 0; pos < total; pos += block)
+            mixer.processBlock (pos, std::min (block, total - pos), left.data() + pos, right.data() + pos);
+    };
+
+    std::vector<float> left;
+
+    // Bus routing: track A feeds bus B (−6 dB) which feeds the master
+    {
+        Project project = makePlaybackProject();
+        Track bus;
+        bus.id = "bus1";
+        bus.name = "Drum Bus";
+        bus.kind = TrackKind::Bus;
+        bus.volumeDb = -6.0;
+        project.tracks.push_back (bus);
+        Track a = makeTrack ("a1", "Kick", "dc");
+        a.outputBus = "bus1";
+        project.tracks.push_back (a);
+        renderMix (project, dc, "dc", left);
+        CHECK_NEAR (left[total - 1], 0.25 * kCenter * std::pow (10.0, -6.0 / 20.0) * kCenter, 1e-3);
+    }
+
+    // VCA: a VCA track at −6 dB scales every track assigned to it
+    {
+        Project project = makePlaybackProject();
+        Track vca;
+        vca.id = "vca1";
+        vca.name = "Group VCA";
+        vca.kind = TrackKind::Vca;
+        vca.volumeDb = -6.0;
+        project.tracks.push_back (vca);
+        Track a = makeTrack ("a1", "Vocal", "dc");
+        a.vcaId = "vca1";
+        project.tracks.push_back (a);
+        renderMix (project, dc, "dc", left);
+        CHECK_NEAR (left[total - 1], 0.25 * kCenter * std::pow (10.0, -6.0 / 20.0), 1e-3);
+    }
+
+    // Track delay: 10 ms pushes the burst (4800 samples long) back by 480 samples
+    {
+        Project project = makePlaybackProject();
+        Track a = makeTrack ("a1", "Delay", "burst");
+        a.trackDelayMs = 10.0;
+        project.tracks.push_back (a);
+        renderMix (project, burst, "burst", left);
+        CHECK (std::fabs (left[400]) < 1e-4f);
+        CHECK_NEAR (left[580], 0.25 * kCenter, 1e-3);
+        CHECK_NEAR (left[5279], 0.25 * kCenter, 1e-3);
+        CHECK (std::fabs (left[5300]) < 1e-4f);
+    }
+}

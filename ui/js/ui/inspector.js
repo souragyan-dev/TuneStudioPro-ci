@@ -328,10 +328,79 @@ export function createInspector({ store, engine, app }) {
       el('div', { class: 'mini-label', style: { marginTop: '12px' } }, 'Reverb send'),
       el('div', { class: 'insp-row', style: { marginTop: '4px' } },
         sendInput, el('span', { class: 'readout dim' }, `${Math.round((track.sends?.reverb ?? 0) * 100)}%`),
+        el('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10.5px', color: 'var(--text-dim)' } },
+          el('input', {
+            type: 'checkbox',
+            onchange: (e) => actions.updateTrack(store, track.id, { sends: { ...track.sends, preFader: e.target.checked } }, 'Send pre/post'),
+          }), 'Pre'),
       ),
+      ...routingRows(track),
       el('div', { class: 'mini-label', style: { marginTop: '12px' } }, 'Automation'),
       ...autoRows,
     );
+  }
+
+  /** Bus output, VCA, sidechain and track delay controls for a track. */
+  function routingRows(track) {
+    const project = store.project;
+    const buses = project.tracks.filter((t) => (t.kind === 'bus' || t.kind === 'fx') && t.id !== track.id);
+    const vcas = project.tracks.filter((t) => t.kind === 'vca' && t.id !== track.id);
+    const others = project.tracks.filter((t) => t.id !== track.id && t.kind !== 'vca' && t.kind !== 'bus' && t.kind !== 'fx');
+
+    const outputSelect = el('select', {
+      class: 'input', style: { width: 'auto' },
+      onchange: (e) => actions.updateTrack(store, track.id, { outputBus: e.target.value || null }, 'Track output'),
+    });
+    outputSelect.append(el('option', { value: '' }, 'Master'));
+    for (const bus of buses) {
+      const option = el('option', { value: bus.id }, `${bus.kind === 'fx' ? 'FX' : 'Bus'} · ${bus.name}`);
+      if (bus.id === track.outputBus) option.selected = true;
+      outputSelect.append(option);
+    }
+
+    const vcaSelect = el('select', {
+      class: 'input', style: { width: 'auto' },
+      onchange: (e) => actions.updateTrack(store, track.id, { vcaId: e.target.value || null }, 'Track VCA'),
+    });
+    vcaSelect.append(el('option', { value: '' }, 'None'));
+    for (const vca of vcas) {
+      const option = el('option', { value: vca.id }, vca.name);
+      if (vca.id === track.vcaId) option.selected = true;
+      vcaSelect.append(option);
+    }
+
+    const sidechainSelect = el('select', {
+      class: 'input', style: { width: 'auto' },
+      onchange: (e) => actions.updateTrack(store, track.id, { sidechainId: e.target.value || null }, 'Sidechain source'),
+    });
+    sidechainSelect.append(el('option', { value: '' }, 'Self'));
+    for (const other of others) {
+      const option = el('option', { value: other.id }, other.name);
+      if (other.id === track.sidechainId) option.selected = true;
+      sidechainSelect.append(option);
+    }
+
+    const delayInput = el('input', {
+      class: 'input', type: 'number', min: '0', max: '500', step: '5', value: String(track.delayMs || 0),
+      style: { width: '64px' },
+      onchange: (e) => actions.updateTrack(store, track.id, { delayMs: Math.max(0, Math.min(500, Number(e.target.value) || 0)) }, 'Track delay'),
+    });
+
+    if (track.kind === 'vca') {
+      return [el('div', { class: 'hint-text', style: { marginTop: '10px' } },
+        'VCA track: its fader scales every track assigned to it; it carries no audio of its own.')];
+    }
+    return [
+      el('div', { class: 'mini-label', style: { marginTop: '12px' } }, 'Routing'),
+      el('div', { class: 'insp-row', style: { marginTop: '4px', flexWrap: 'wrap', gap: '6px' } },
+        el('span', { class: 'mini-label' }, 'Out'), outputSelect,
+        el('span', { class: 'mini-label' }, 'VCA'), vcaSelect,
+      ),
+      el('div', { class: 'insp-row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '6px' } },
+        el('span', { class: 'mini-label' }, 'Sidechain'), sidechainSelect,
+        el('span', { class: 'mini-label' }, 'Delay ms'), delayInput,
+      ),
+    ];
   }
 
   // ── project section ───────────────────────────────────────────────────
@@ -380,6 +449,15 @@ export function createInspector({ store, engine, app }) {
       el('div', { class: 'insp-grid', style: { marginTop: '8px' } },
         el('div', { class: 'field' }, el('label', {}, 'Loop start (bar)'), loopStart),
         el('div', { class: 'field' }, el('label', {}, 'Loop end (bar)'), loopEnd),
+      ),
+      el('div', { class: 'insp-row', style: { marginTop: '8px', flexWrap: 'wrap', gap: '6px' } },
+        el('span', { class: 'mini-label' }, 'Add'),
+        el('button', { class: 'btn sm', title: 'Add a bus track (routing bus)', onclick: () => actions.addTrack(store, null, 'bus') }, '+ Bus'),
+        el('button', { class: 'btn sm', title: 'Add an FX track (parallel processing)', onclick: () => actions.addTrack(store, null, 'fx') }, '+ FX'),
+        el('button', { class: 'btn sm', title: 'Add a VCA track (group fader)', onclick: () => actions.addTrack(store, null, 'vca') }, '+ VCA'),
+        el('button', { class: 'btn sm', title: 'Surround / Atmos render and ADM-BWF export', onclick: () => store.emit('open-surround') }, 'Surround…'),
+        el('button', { class: 'btn sm', title: 'Controllers (MCU / OSC / EuCon) and Dante / AES67 network audio', onclick: () => store.emit('open-controllers') }, 'Devices…'),
+        el('button', { class: 'btn sm', title: 'Review link, session library, collaboration', onclick: () => store.emit('open-cloud') }, 'Cloud…'),
       ),
       el('div', { class: 'readout dim', style: { marginTop: '10px' } },
         `${project.sampleRate / 1000} kHz · ${project.tracks.length} tracks · ${(duration / project.sampleRate).toFixed(1)}s`),

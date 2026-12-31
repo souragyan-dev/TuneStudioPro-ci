@@ -1,7 +1,21 @@
-// Keyboard shortcuts (Studio One / Pro Tools conventions).
+// Keyboard shortcuts (Studio One / Pro Tools conventions). The key map can be
+// customised in Project Manager → Shortcuts and is stored on this device.
 
 import { toast } from '../controls.js';
 import * as actions from '../actions.js';
+import { loadShortcuts } from '../projecttools.js';
+
+export function comboOf(event) {
+  const mod = event.metaKey || event.ctrlKey;
+  const parts = [];
+  if (mod) parts.push('mod');
+  if (event.shiftKey) parts.push('shift');
+  let key = event.key;
+  if (key === ' ') key = 'Space';
+  else if (key.length === 1) key = key.toLowerCase();
+  parts.push(key);
+  return parts.join('+');
+}
 
 export function createKeys({ store, app }) {
   function isTyping(event) {
@@ -9,28 +23,46 @@ export function createKeys({ store, app }) {
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable;
   }
 
+  const handlers = {
+    play: () => app.togglePlay(),
+    record: () => app.toggleRecord(),
+    loop: () => actions.setLoop(store, { enabled: !store.project.loop.enabled }),
+    split: () => { if (!actions.splitAtPlayhead(store)) toast('Nothing to split at the playhead'); },
+    duplicate: () => actions.duplicateSelectedClips(store),
+    delete: () => actions.deleteSelectedClips(store),
+    mute: () => {
+      const track = store.findTrack(store.selection.trackId);
+      if (track) actions.updateTrack(store, track.id, { mute: !track.mute }, 'Mute');
+    },
+    save: () => app.saveProject(),
+    undo: () => app.undo(),
+    redo: () => app.redo(),
+    voice: () => app.openVoice(),
+    mix: () => app.setView(store.view === 'mix' ? 'arrange' : 'mix'),
+    zoomIn: () => app.zoom(1),
+    zoomOut: () => app.zoom(-1),
+    start: () => app.locateStart(),
+  };
+
   window.addEventListener('keydown', (event) => {
     if (isTyping(event)) return;
     const mod = event.metaKey || event.ctrlKey;
+    const combo = comboOf(event);
+    const shortcuts = loadShortcuts();
 
-    if (event.code === 'Space') {
-      event.preventDefault();
-      app.togglePlay();
-      return;
+    // user-remapped shortcuts first
+    for (const [id, key] of Object.entries(shortcuts)) {
+      if (!handlers[id] || !key) continue;
+      if (combo.toLowerCase() === String(key).toLowerCase()) {
+        event.preventDefault();
+        handlers[id]();
+        return;
+      }
     }
-    if (mod && event.key.toLowerCase() === 'z') {
-      event.preventDefault();
-      if (event.shiftKey) app.redo(); else app.undo();
-      return;
-    }
+
     if (mod && event.key.toLowerCase() === 'y') {
       event.preventDefault();
       app.redo();
-      return;
-    }
-    if (mod && event.key.toLowerCase() === 's') {
-      event.preventDefault();
-      app.saveProject();
       return;
     }
     if (mod && event.key.toLowerCase() === 'c') {
@@ -43,57 +75,7 @@ export function createKeys({ store, app }) {
       if (count) toast(`${count} clip${count > 1 ? 's' : ''} pasted`);
       return;
     }
-    if (mod && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      app.openVoice();
-      return;
-    }
     if (mod) return;
-
-    switch (event.key) {
-      case 'r':
-      case 'R':
-        app.toggleRecord();
-        break;
-      case 'l':
-      case 'L':
-        actions.setLoop(store, { enabled: !store.project.loop.enabled });
-        break;
-      case 's':
-      case 'S':
-        if (!actions.splitAtPlayhead(store)) toast('Nothing to split at the playhead');
-        break;
-      case 'd':
-      case 'D':
-        actions.duplicateSelectedClips(store);
-        break;
-      case 'Delete':
-      case 'Backspace':
-        actions.deleteSelectedClips(store);
-        break;
-      case 'Home':
-        app.locateStart();
-        break;
-      case 'm':
-      case 'M': {
-        const track = store.findTrack(store.selection.trackId);
-        if (track) actions.updateTrack(store, track.id, { mute: !track.mute }, 'Mute');
-        break;
-      }
-      case '+':
-      case '=':
-        app.zoom(1);
-        break;
-      case '-':
-      case '_':
-        app.zoom(-1);
-        break;
-      case 'F3':
-        event.preventDefault();
-        app.setView(store.view === 'mix' ? 'arrange' : 'mix');
-        break;
-      default:
-        break;
-    }
+    if (event.key === 'Backspace') handlers.delete();
   });
 }

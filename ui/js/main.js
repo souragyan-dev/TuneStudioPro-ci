@@ -15,6 +15,10 @@ import {
 } from './media.js';
 import { openAudioSettingsDialog, openSessionDialog, openInsertDialog } from './dialogs.js';
 import { openTuningDialog } from './ui/tuningdialog.js';
+import { openProjectManagerDialog } from './ui/projectmanager.js';
+import { openSurroundDialog } from './ui/surrounddialog.js';
+import { openControllerDialog } from './ui/controllerdialog.js';
+import { openCloudDialog } from './ui/clouddialog.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
 } from './projectfile.js';
@@ -363,6 +367,8 @@ const app = {
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
   openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
   openTuning() { openTuningDialog({ store, engine }); },
+  openProjectManager() { openProjectManagerDialog({ store, engine }); },
+  openSurround() { openSurroundDialog({ store }); },
   openVoice() { voiceUI?.open(); },
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
@@ -601,6 +607,9 @@ async function main() {
 
   // Handy for debugging from the browser console (and for automated smoke tests).
   window.tune = { store, engine, app, voice: voiceUI };
+  store.on('open-surround', () => openSurroundDialog({ store }));
+  store.on('open-controllers', () => openControllerDialog({ store, app }));
+  store.on('open-cloud', () => openCloudDialog({ store }));
 
   if (hostBridge) {
     window.tuneHostSaveFile = (name, bytes, mime) => hostBridge.saveFile(name, bytes, mime);

@@ -594,6 +594,13 @@
 .tuning-key.black { background: linear-gradient(180deg, #2c3038, #15181c); color: #cfc7b6; }
 .tuning-key:active { background: linear-gradient(180deg, #f6c27a, #e3a455); color: #201607; }
 
+/* drum editor / step sequencer */
+.drum-grid { display: grid; gap: 2px; align-items: center; margin-top: 6px; }
+.drum-step { height: 18px; border-radius: 3px; border: 1px solid #262b33; background: #14171c; padding: 0; }
+.drum-step.beat { border-color: #3a414c; }
+.drum-step.on { background: linear-gradient(180deg, #f6c27a, #d49a4a); border-color: #f6c27a; }
+.drum-step:active { background: #8a6a3a; }
+
 .take-lane { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 
 .lanes-holder { position: relative; }

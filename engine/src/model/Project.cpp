@@ -439,7 +439,11 @@ std::string projectToJson (const Project& project)
          .set ("hpfHz", Value::number (track.hpfHz))
          .set ("mute", Value::boolean (track.mute))
          .set ("solo", Value::boolean (track.solo))
-         .set ("armed", Value::boolean (track.armed));
+         .set ("armed", Value::boolean (track.armed))
+         .set ("outputBus", Value::string (track.outputBus))
+         .set ("vcaId", Value::string (track.vcaId))
+         .set ("sidechainId", Value::string (track.sidechainId))
+         .set ("delayMs", Value::number (track.trackDelayMs));
 
         auto clips = Value::array();
         for (const auto& clip : track.clips)
@@ -452,7 +456,8 @@ std::string projectToJson (const Project& project)
         t.set ("inserts", std::move (slots));
 
         auto sends = Value::object();
-        sends.set ("reverb", Value::number (track.reverbSend));
+        sends.set ("reverb", Value::number (track.reverbSend))
+             .set ("preFader", Value::boolean (track.sendPreFader));
         t.set ("sends", std::move (sends));
 
         auto notes = Value::array();
@@ -547,6 +552,10 @@ std::optional<Project> projectFromJson (const std::string& text)
             track.mute = readBool (t, "mute", false);
             track.solo = readBool (t, "solo", false);
             track.armed = readBool (t, "armed", false);
+            track.outputBus = readString (t, "outputBus");
+            track.vcaId = readString (t, "vcaId");
+            track.sidechainId = readString (t, "sidechainId");
+            track.trackDelayMs = std::max (0.0, std::min (500.0, readDouble (t, "delayMs", 0.0)));
 
             if (const auto* clips = t.find ("clips"); clips != nullptr && clips->isArray())
                 for (const auto& c : clips->items())
@@ -559,7 +568,10 @@ std::optional<Project> projectFromJson (const std::string& text)
                         track.inserts.push_back (slotFromJson (s));
 
             if (const auto* sends = t.find ("sends"); sends != nullptr && sends->isObject())
+            {
                 track.reverbSend = readDouble (*sends, "reverb", 0.0);
+                track.sendPreFader = readBool (*sends, "preFader", false);
+            }
 
             if (const auto* notes = t.find ("notes"); notes != nullptr && notes->isArray())
                 for (const auto& n : notes->items())

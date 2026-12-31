@@ -12,6 +12,8 @@ import { downloadBytes } from '../audio/wav.js';
 import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
 import { normalizeTuning } from '../tuning.js';
 import { openTuningDialog } from './tuningdialog.js';
+import { openMidiToolsDialog } from './miditools.js';
+import { openVocalToolsDialog } from './vocaltools.js';
 
 const AUTOMATION_MODES = [
   ['read', 'Read'], ['touch', 'Touch'], ['latch', 'Latch'], ['write', 'Write'], ['off', 'Off'],
@@ -91,6 +93,10 @@ export function createEditor({ store, engine, hostEl }) {
           toast(done ? `${def.label} ✓` : 'Nothing to process');
         },
       }, def.label.split(' ')[0])),
+      el('button', {
+        class: 'btn sm', title: 'Vocal edit & repair: pitch/formant, noise, clicks, alignment, ARA analysis',
+        onclick: () => openVocalToolsDialog({ store }),
+      }, 'Vocal tools'),
     );
 
     const smartRow = el('div', { class: 'insp-row', style: { marginTop: '8px', flexWrap: 'wrap' } },
@@ -383,6 +389,10 @@ export function createEditor({ store, engine, hostEl }) {
           class: 'btn sm', title: 'Tuning & microtonal',
           onclick: () => openTuningDialog({ store, engine }),
         }, `Tuning · ${tuning.name}`),
+        el('button', {
+          class: 'btn sm', title: 'Drum editor, step sequencer, transforms, arpeggiator, CC, MIDI out',
+          onclick: () => openMidiToolsDialog({ store, engine }),
+        }, 'MIDI tools'),
         el('span', { style: { flex: '1' } }),
         el('div', { class: 'midi-keys-row' }, keysEl),
       ),

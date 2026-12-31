@@ -429,6 +429,13 @@ void RealtimeMixer::setProject (const Project& project)
         Track track;
         track.id = src.id;
         track.isInstrument = src.kind == TrackKind::Instrument;
+        track.isBusLike = src.kind == TrackKind::Bus || src.kind == TrackKind::Group;
+        track.isVca = src.kind == TrackKind::Vca;
+        track.sendPreFader = src.sendPreFader;
+        track.trackDelayMs = std::max (0.0, std::min (500.0, src.trackDelayMs));
+        track.outputBus = src.outputBus;
+        track.vcaId = src.vcaId;
+        track.sidechainId = src.sidechainId;
         track.mute = src.mute;
         track.solo = src.solo;
         anySolo = anySolo || src.solo;
@@ -621,6 +628,33 @@ void RealtimeMixer::setProject (const Project& project)
     int maxLatency = 0;
     for (const auto& track : tracks)
         maxLatency = std::max (maxLatency, track.latency);
+
+    // routing: resolve bus targets, VCA gains and sidechain sources
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        auto& track = tracks[i];
+        track.busId.clear();
+        if (! track.outputBus.empty() && track.outputBus != track.id)
+        {
+            for (const auto& other : tracks)
+                if (other.id == track.outputBus && other.isBusLike)
+                    track.busId = other.id;
+        }
+        track.vcaGain = 1.0;
+        if (! track.vcaId.empty())
+        {
+            for (const auto& other : tracks)
+                if (other.id == track.vcaId && other.isVca)
+                    track.vcaGain = gainFromDb (other.volumeDb);
+        }
+        track.sidechainIndex = -1;
+        if (! track.sidechainId.empty() && track.sidechainId != track.id)
+        {
+            for (size_t j = 0; j < tracks.size(); ++j)
+                if (tracks[j].id == track.sidechainId && j != i)
+                    track.sidechainIndex = static_cast<int> (j);
+        }
+    }
 
     for (auto& track : tracks)
     {
@@ -820,7 +854,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.12 * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double over = db - threshold;
                 const double targetDb = over > 0.0 ? over * slope : 0.0;
@@ -864,7 +898,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double target = db >= threshold ? 1.0 : 0.0;
                 const double coeff = target > insert.gateGain ? attackCoeff : releaseCoeff;
@@ -1423,18 +1457,37 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
         outRight[i] = 0.0f;
     }
 
-    for (size_t ti = 0; ti < tracks.size(); ++ti)
+    auto renderTrack = [&] (size_t ti)
     {
         Track& track = tracks[ti];
+        if (track.isVca)
+            return;
         const bool audible = ! track.mute && (! anySolo || track.solo);
         if (! audible)
-            continue;
+            return;
 
         double* left = trackLeft.data();
         double* right = trackRight.data();
         std::fill (left, left + numFrames, 0.0);
         std::fill (right, right + numFrames, 0.0);
 
+        if (track.isBusLike)
+        {
+            if (static_cast<int> (track.busL.size()) < numFrames)
+            {
+                track.busL.assign (static_cast<size_t> (numFrames), 0.0);
+                track.busR.assign (static_cast<size_t> (numFrames), 0.0);
+            }
+            for (int i = 0; i < numFrames; ++i)
+            {
+                left[i] = track.busL[static_cast<size_t> (i)];
+                right[i] = track.busR[static_cast<size_t> (i)];
+                track.busL[static_cast<size_t> (i)] = 0.0;
+                track.busR[static_cast<size_t> (i)] = 0.0;
+            }
+        }
+        else
+        {
         for (const auto& clip : track.clips)
         {
             const std::int64_t from = std::max<std::int64_t> (startSample, clip.startSample);
@@ -1471,6 +1524,7 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
                     renderNote (track, rendered, from, to, startSample, left, right);
                 }
             }
+        }
         }
 
         // channel input stage: input gain (de-zippered), polarity, high-pass filter
@@ -1512,6 +1566,7 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
             }
         }
 
+        track.sidechainKey = track.sidechainIndex >= 0 ? tracks[static_cast<size_t> (track.sidechainIndex)].lastPeak : -1.0;
         processInserts (track, left, right, numFrames, static_cast<double> (startSample) * ticksPerSample);
 
         if (trackProcessor)
@@ -1535,8 +1590,8 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
         const double volEndDb = track.volAuto ? automationAt (track.volPoints, tickEnd) : track.volumeDb;
         const double panStart = track.panAuto ? automationAt (track.panPoints, tickStart) : track.pan;
         const double panEnd = track.panAuto ? automationAt (track.panPoints, tickEnd) : track.pan;
-        const double gStart = gainFromDb (volStartDb);
-        const double gEnd = gainFromDb (volEndDb);
+        const double gStart = gainFromDb (volStartDb) * track.vcaGain;
+        const double gEnd = gainFromDb (volEndDb) * track.vcaGain;
         const double l0 = panSide (panStart, false), r0 = panSide (panStart, true);
         const double l1 = panSide (panEnd, false), r1 = panSide (panEnd, true);
         const double inv = 1.0 / static_cast<double> (numFrames);
@@ -1564,19 +1619,76 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
         applyDelay (track, left, numFrames, false);
         applyDelay (track, right, numFrames, true);
 
-        float peak = 0.0f;
-        for (int i = 0; i < numFrames; ++i)
+        if (track.trackDelayMs > 0.0)
         {
-            outLeft[i] += static_cast<float> (left[i]);
-            outRight[i] += static_cast<float> (right[i]);
-            const float a = static_cast<float> (std::fabs (left[i]));
-            const float b = static_cast<float> (std::fabs (right[i]));
-            if (a > peak) peak = a;
-            if (b > peak) peak = b;
+            const int d = std::max (1, static_cast<int> (std::lround ((track.trackDelayMs / 1000.0) * sampleRate)));
+            if (static_cast<int> (track.trackDelayL.size()) != d)
+            {
+                track.trackDelayL.assign (static_cast<size_t> (d), 0.0);
+                track.trackDelayR.assign (static_cast<size_t> (d), 0.0);
+                track.trackDelayPos = 0;
+            }
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const int read = track.trackDelayPos;
+                const double dl = track.trackDelayL[static_cast<size_t> (read)];
+                const double dr = track.trackDelayR[static_cast<size_t> (read)];
+                track.trackDelayL[static_cast<size_t> (read)] = left[i];
+                track.trackDelayR[static_cast<size_t> (read)] = right[i];
+                track.trackDelayPos = (read + 1) % d;
+                left[i] = dl;
+                right[i] = dr;
+            }
         }
+
+        float peak = 0.0f;
+        Track* busTarget = nullptr;
+        if (! track.busId.empty())
+        {
+            for (auto& other : tracks)
+                if (other.id == track.busId && other.isBusLike && &other != &track)
+                    busTarget = &other;
+        }
+        if (busTarget != nullptr)
+        {
+            if (static_cast<int> (busTarget->busL.size()) < numFrames)
+            {
+                busTarget->busL.assign (static_cast<size_t> (numFrames), 0.0);
+                busTarget->busR.assign (static_cast<size_t> (numFrames), 0.0);
+            }
+            for (int i = 0; i < numFrames; ++i)
+            {
+                busTarget->busL[static_cast<size_t> (i)] += left[i];
+                busTarget->busR[static_cast<size_t> (i)] += right[i];
+                const float a = static_cast<float> (std::fabs (left[i]));
+                const float b = static_cast<float> (std::fabs (right[i]));
+                if (a > peak) peak = a;
+                if (b > peak) peak = b;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < numFrames; ++i)
+            {
+                outLeft[i] += static_cast<float> (left[i]);
+                outRight[i] += static_cast<float> (right[i]);
+                const float a = static_cast<float> (std::fabs (left[i]));
+                const float b = static_cast<float> (std::fabs (right[i]));
+                if (a > peak) peak = a;
+                if (b > peak) peak = b;
+            }
+        }
+        track.lastPeak = peak;
         if (peak > trackPeaks[ti])
             trackPeaks[ti] = peak;
-    }
+    };
+
+    for (size_t ti = 0; ti < tracks.size(); ++ti)
+        if (! tracks[ti].isBusLike && ! tracks[ti].isVca)
+            renderTrack (ti);
+    for (size_t ti = 0; ti < tracks.size(); ++ti)
+        if (tracks[ti].isBusLike && ! tracks[ti].isVca)
+            renderTrack (ti);
 
     const double masterCoef = 1.0 - std::exp (-1.0 / (0.005 * sampleRate));
     if (smoothMaster < 0.0)

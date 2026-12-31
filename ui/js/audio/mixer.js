@@ -565,6 +565,9 @@ export class Mixer {
     this.maxLatency = 0;
     this.liveNotes = new Map();   // trackId -> [{ pitch, velocity, startSample, endSample }]
     this.tuning = normalizeTuning(null);
+    this.trackOrder = [];
+    this.busBuffers = new Map();
+    this.lastTrackPeaks = new Float32Array(0);
   }
 
   setSource(id, channels) {
@@ -647,6 +650,18 @@ export class Mixer {
       hpfR: new Biquad(),
       smoothInGain: null,
       send: track.sends?.reverb ?? 0,
+      sendPreFader: !!track.sends?.preFader,
+      outputBus: track.outputBus || null,
+      vcaId: track.vcaId || null,
+      delayMs: Math.max(0, Math.min(500, Number(track.delayMs) || 0)),
+      sidechainId: track.sidechainId || null,
+      isBusLike: track.kind === 'bus' || track.kind === 'fx',
+      isVca: track.kind === 'vca',
+      busId: null,
+      vcaGain: 1,
+      sidechainIndex: -1,
+      delaySamples: Math.round((Math.max(0, Math.min(500, Number(track.delayMs) || 0)) / 1000) * sr),
+      trackDelayState: null,
       automation: {
         volume: track.automation?.volume ?? { mode: 'off', points: [] },
         pan: track.automation?.pan ?? { mode: 'off', points: [] },
@@ -702,6 +717,46 @@ export class Mixer {
     this.trackDelay = this.tracks.map((t) => this.maxLatency - t.latency);
     this.delayBuffers = [];
     this.trackPeaks = new Float32Array(this.tracks.length);
+
+    // routing: resolve bus targets, VCA gains and sidechain sources
+    const busIds = new Set(this.tracks.filter((t) => t.isBusLike).map((t) => t.id));
+    const vcaTracks = new Map(this.tracks.filter((t) => t.isVca).map((t) => [t.id, t]));
+    for (const t of this.tracks) {
+      t.busId = t.outputBus && busIds.has(t.outputBus) && t.outputBus !== t.id ? t.outputBus : null;
+      const vca = t.vcaId ? vcaTracks.get(t.vcaId) : null;
+      t.vcaGain = vca ? dbToGain(vca.volumeDb) : 1;
+    }
+    this.tracks.forEach((t, index) => {
+      if (!t.sidechainId) return;
+      const srcIndex = this.tracks.findIndex((other) => other.id === t.sidechainId);
+      t.sidechainIndex = srcIndex >= 0 && srcIndex !== index ? srcIndex : -1;
+    });
+    this.trackOrder = [];
+    this.tracks.forEach((t, index) => { if (!t.isVca && !t.isBusLike) this.trackOrder.push(index); });
+    this.tracks.forEach((t, index) => { if (!t.isVca && t.isBusLike) this.trackOrder.push(index); });
+    this.busBuffers = new Map();
+    for (const t of this.tracks) if (t.isBusLike) this.busBuffers.set(t.id, null);
+    this.lastTrackPeaks = new Float32Array(this.tracks.length);
+  }
+
+  /** Per-track delay line (track.delayMs) applied after the fader. */
+  applyTrackDelay(track, L, R, frames) {
+    const delay = track.delaySamples;
+    if (delay <= 0) return;
+    let state = track.trackDelayState;
+    if (!state || state.L.length !== delay) {
+      state = track.trackDelayState = { L: new Float32Array(delay), R: new Float32Array(delay), pos: 0 };
+    }
+    for (let i = 0; i < frames; i++) {
+      const read = state.pos;
+      const dl = state.L[read];
+      const dr = state.R[read];
+      state.L[read] = L[i];
+      state.R[read] = R[i];
+      state.pos = (read + 1) % delay;
+      L[i] = dl;
+      R[i] = dr;
+    }
   }
 
   /** Circular delay line used by plugin delay compensation. */
@@ -735,6 +790,15 @@ export class Mixer {
         sendR: new Float64Array(n),
       };
     }
+    if (this.busBuffers) {
+      for (const id of this.busBuffers.keys()) {
+        let buf = this.busBuffers.get(id);
+        if (!buf || buf[0].length < this.scratch.n) {
+          buf = [new Float64Array(this.scratch.n), new Float64Array(this.scratch.n)];
+          this.busBuffers.set(id, buf);
+        }
+      }
+    }
     return this.scratch;
   }
 
@@ -746,17 +810,34 @@ export class Mixer {
     sendR.fill(0, 0, frames);
     outL.fill(0, 0, frames);
     outR.fill(0, 0, frames);
+    if (this.busBuffers) {
+      for (const buf of this.busBuffers.values()) {
+        if (buf) {
+          buf[0].fill(0, 0, frames);
+          buf[1].fill(0, 0, frames);
+        }
+      }
+    }
 
     const ticksPerSample = this.ticksPerSample;
     const sr = this.sr;
 
-    for (let ti = 0; ti < this.tracks.length; ti++) {
+    for (const ti of this.trackOrder) {
       const track = this.tracks[ti];
       const audible = !track.mute && (!this.anySolo || track.solo);
       trackL.fill(0, 0, frames);
       trackR.fill(0, 0, frames);
       if (!audible) continue;
 
+      if (track.isBusLike) {
+        const buf = this.busBuffers.get(track.id);
+        if (buf) {
+          for (let i = 0; i < frames; i++) {
+            trackL[i] = buf[0][i];
+            trackR[i] = buf[1][i];
+          }
+        }
+      } else {
       // 1. audio clips
       for (const clip of track.clips) {
         const from = Math.max(startSample, clip.startSample);
@@ -809,6 +890,7 @@ export class Mixer {
           const to = Math.min(startSample + frames, noteEnd);
           if (to > from) renderNote(track, note, from, to, startSample, trackL, trackR, sr, this.tuning);
         }
+      }
       }
 
       // 2.5 channel input stage: input gain (de-zippered), polarity and HPF
@@ -863,8 +945,9 @@ export class Mixer {
           const ratio = Math.max(1, params.ratio ?? 4);
           const makeup = dbToGain(params.makeupDb ?? 0);
           const slope = 1 / ratio - 1;
+          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
-            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const over = db - threshold;
             const targetDb = over > 0 ? over * slope : 0;
@@ -879,8 +962,9 @@ export class Mixer {
           const threshold = params.thresholdDb ?? -40;
           const releaseMs = Math.max(5, Math.min(2000, params.releaseMs ?? 150));
           state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
+          const keyPeakGate = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
-            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = keyPeakGate >= 0 ? keyPeakGate : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const target = db >= threshold ? 1 : 0;
             const coeff = target > state.env ? state.attackCoeff : state.releaseCoeff;
@@ -1363,12 +1447,18 @@ export class Mixer {
       const panStart = panLane.mode !== 'off' && panLane.points.length ? automationValueAt(panLane.points, tickStart) : null;
       const panEnd = panLane.mode !== 'off' && panLane.points.length ? automationValueAt(panLane.points, tickEnd) : null;
 
-      const gStart = dbToGain(volStart ?? track.volumeDb);
-      const gEnd = dbToGain(volEnd ?? track.volumeDb);
+      const gStart = dbToGain(volStart ?? track.volumeDb) * track.vcaGain;
+      const gEnd = dbToGain(volEnd ?? track.volumeDb) * track.vcaGain;
       const [l0, r0] = panGains(panStart ?? track.pan);
       const [l1, r1] = panGains(panEnd ?? track.pan);
       const inv = 1 / frames;
       const send = track.send;
+      if (send > 0 && track.sendPreFader) {
+        for (let i = 0; i < frames; i++) {
+          sendL[i] += trackL[i] * send;
+          sendR[i] += trackR[i] * send;
+        }
+      }
       const smoothCoeff = 1 - Math.exp(-1 / (0.005 * sr)); // 5 ms de-zipper
       if (track.smoothGain == null) {
         track.smoothGain = gStart;
@@ -1388,17 +1478,21 @@ export class Mixer {
         trackR[i] *= track.smoothPanR * track.smoothGain;
       }
 
-      // 5. plugin delay compensation: every path is delayed to the longest one
+      // 5. plugin delay compensation + track delay: every path lines up
       this.applyDelay(ti, trackL, frames, 0);
       this.applyDelay(ti, trackR, frames, 1);
+      if (track.delaySamples > 0) this.applyTrackDelay(track, trackL, trackR, frames);
 
+      const busBuf = track.busId ? this.busBuffers.get(track.busId) : null;
+      const dstL = busBuf ? busBuf[0] : outL;
+      const dstR = busBuf ? busBuf[1] : outR;
       let peak = 0;
       for (let i = 0; i < frames; i++) {
         const l = trackL[i];
         const r = trackR[i];
-        outL[i] += l;
-        outR[i] += r;
-        if (send > 0) {
+        dstL[i] += l;
+        dstR[i] += r;
+        if (send > 0 && !track.sendPreFader) {
           sendL[i] += l * send;
           sendR[i] += r * send;
         }
@@ -1407,6 +1501,7 @@ export class Mixer {
         if (a > peak) peak = a;
         if (b > peak) peak = b;
       }
+      this.lastTrackPeaks[ti] = peak;
       if (peak > this.trackPeaks[ti]) this.trackPeaks[ti] = peak;
     }
 

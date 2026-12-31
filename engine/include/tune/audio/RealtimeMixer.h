@@ -203,6 +203,21 @@ private:
         double hpB0 = 1.0, hpB1 = 0.0, hpB2 = 0.0, hpA1 = 0.0, hpA2 = 0.0;
         double hpZ1L = 0.0, hpZ2L = 0.0, hpZ1R = 0.0, hpZ2R = 0.0;
         double smoothInGain = -1.0;
+        // routing: bus/FX tracks, VCA control, sidechain key, track delay
+        bool isBusLike = false, isVca = false;
+        std::string busId;
+        std::string outputBus;
+        std::string vcaId;
+        std::string sidechainId;
+        std::vector<double> busL, busR;
+        double vcaGain = 1.0;
+        bool sendPreFader = false;
+        double trackDelayMs = 0.0;
+        std::vector<double> trackDelayL, trackDelayR;
+        int trackDelayPos = 0;
+        int sidechainIndex = -1;
+        double sidechainKey = -1.0;
+        double lastPeak = 0.0;
     };
 
     struct LiveNote

@@ -10,10 +10,13 @@ import {
 } from './audio/processing.js';
 import { separateStems, analyzeMedia, transcribeDrums, NOTE_NAMES } from './analysis.js';
 
-export function addTrack(store, name = null) {
+export function addTrack(store, name = null, kind = 'audio') {
   const index = store.project.tracks.length;
-  const track = createTrack(index, name);
-  store.do('Add track', (draft) => { draft.tracks.push(track); });
+  const labels = { bus: 'Bus', fx: 'FX', vca: 'VCA' };
+  const track = createTrack(index, name || (labels[kind] ? `${labels[kind]} ${index + 1}` : null));
+  track.kind = kind;
+  if (labels[kind]) track.icon = kind === 'vca' ? 'fx' : 'bus';
+  store.do(kind === 'audio' ? 'Add track' : `Add ${kind.toUpperCase()}`, (draft) => { draft.tracks.push(track); });
   store.selectTrack(track.id);
   return track;
 }
@@ -490,6 +493,42 @@ export function updateNote(store, trackId, noteId, patch, label = 'Edit note') {
   });
 }
 
+/** Adds several notes at once (drum patterns, arpeggios, chord chains). */
+export function addNotes(store, trackId, fields, label = 'Add notes') {
+  if (!fields.length) return;
+  const notes = fields.map((f) => createNote(f));
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.notes = track.notes || [];
+    track.notes.push(...notes);
+    track.notes.sort((a, b) => a.tick - b.tick);
+  });
+}
+
+/** Replaces all notes of a track (after humanize / transform). */
+export function replaceNotes(store, trackId, notes, label = 'Transform notes') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.notes = notes.map((n) => ({ id: n.id || newId('note'), ...n }));
+  });
+}
+
+/** Stores a CC automation lane on a track. */
+export function setCcLane(store, trackId, cc, points, label = 'CC automation') {
+  store.do(label, (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    track.cc = { cc: Math.max(0, Math.min(127, Math.round(cc))), points };
+  });
+}
+
+/** Replaces the project chord track events. */
+export function setChords(store, chords, label = 'Chord chain') {
+  store.do(label, (draft) => { draft.chords = chords; });
+}
+
 export function removeNote(store, trackId, noteId) {
   store.do('Delete note', (draft) => {
     const track = draft.tracks.find((t) => t.id === trackId);
@@ -644,6 +683,47 @@ export function processClipSource(store, clipId, processId) {
     }
   });
   return newEntry;
+}
+
+/**
+ * Runs an arbitrary offline process on the selected clip's media (vocal repair,
+ * pitch shift, noise reduction, alignment…) and re-points every clip that used
+ * the original source, non-destructively.
+ */
+export function applyClipAudioProcess(store, clipId, label, transform) {
+  const found = store.findClip(clipId);
+  if (!found) return null;
+  const entry = mediaRegistry.get(found.clip.source);
+  if (!entry) return null;
+  const result = transform(entry.channels, entry.sampleRate);
+  const channels = result && result.channels ? result.channels : result;
+  if (!channels || !channels[0]) return null;
+  const id = `vocal:${Date.now().toString(36)}:${Math.floor(Math.random() * 4096)}`;
+  const newEntry = registerEntry(id, `${entry.name} · ${label}`, channels, entry.sampleRate, 'file', 'Processed');
+  const oldSource = found.clip.source;
+  const lengthRatio = channels[0].length / Math.max(1, entry.channels[0].length);
+  store.do(label, (draft) => {
+    draft.media.push({ id: newEntry.id, name: newEntry.name, kind: 'file', category: 'Processed' });
+    for (const track of draft.tracks) {
+      for (const clip of track.clips) {
+        if (clip.source !== oldSource) continue;
+        clip.source = newEntry.id;
+        if (Math.abs(lengthRatio - 1) > 1e-3) {
+          clip.lengthTicks = Math.max(30, Math.round(clip.lengthTicks * lengthRatio));
+          clip.offsetTicks = Math.round(clip.offsetTicks * lengthRatio);
+        }
+      }
+    }
+  });
+  return newEntry;
+}
+
+/** Stores ARA-style analysis (pitch contour segments) against a clip. */
+export function setAraData(store, clipId, data) {
+  store.do('Analyze vocal (ARA)', (draft) => {
+    draft.ara = draft.ara || {};
+    draft.ara[clipId] = data;
+  });
 }
 
 // ── studio session: cue mixes, journal, project fields ───────────────────

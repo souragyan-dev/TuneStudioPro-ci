@@ -106,6 +106,11 @@ struct Track
     Instrument instrument;
     std::vector<Note> notes;
     double reverbSend = 0.0;
+    bool sendPreFader = false;
+    std::string outputBus;   ///< bus/FX track id this track feeds ("" = master)
+    std::string vcaId;       ///< VCA track controlling this track ("" = none)
+    std::string sidechainId;
+    double trackDelayMs = 0.0;
     AutomationLane volumeAutomation;
     AutomationLane panAutomation;
 };
