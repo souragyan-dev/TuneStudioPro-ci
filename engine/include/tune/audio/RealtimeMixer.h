@@ -146,6 +146,8 @@ private:
         int latency = 0;
         std::vector<double> delayL, delayR;
         int delayPosL = 0, delayPosR = 0;
+        // de-zipper: gain / pan glide toward their targets (~5 ms)
+        double smoothGain = -1.0, smoothPanL = 0.0, smoothPanR = 0.0;
     };
 
     struct LiveNote
@@ -169,6 +171,7 @@ private:
     std::vector<Track> tracks;
     bool anySolo = false;
     double masterVolume = 1.0;
+    double smoothMaster = -1.0;
     std::vector<float> trackPeaks;
     float masterPeakL = 0.0f, masterPeakR = 0.0f;
     std::vector<double> trackLeft, trackRight;

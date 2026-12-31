@@ -160,3 +160,44 @@ TEST (realtime_mixer_automation_and_metering)
     CHECK (mixer.takeMasterPeakL() > 0.1f);
     CHECK (mixer.takeTrackPeaks().size() == 1);
 }
+
+
+TEST (realtime_mixer_volume_change_is_click_free)
+{
+    Project project = makePlaybackProject();
+    Track track;
+    track.name = "DC";
+    Clip clip;
+    clip.source = "dc";
+    clip.lengthTicks = 4 * static_cast<Tick> (kTicksPerQuarter);
+    track.clips.push_back (clip);
+    project.tracks.push_back (track);
+
+    RealtimeMixer mixer;
+    mixer.prepare (project.sampleRate);
+    mixer.setSource ("dc", std::make_shared<const AudioBuffer> (makeConst (1, 48000, 0.5f)));
+    mixer.setProject (project);
+
+    const int block = 512;
+    const int blocks = 8;
+    std::vector<float> left (block * blocks, 0.0f), right (block * blocks, 0.0f);
+    int pos = 0;
+    for (int b = 0; b < 4; ++b, pos += block)
+        mixer.processBlock (pos, block, left.data() + b * block, right.data() + b * block);
+    const float before = left[3 * block + block - 1];
+
+    RealtimeMixer::LivePatch patch;
+    patch.hasVolume = true;
+    patch.volumeDb = -20.0;
+    mixer.applyLive (track.id, patch);
+    for (int b = 4; b < blocks; ++b, pos += block)
+        mixer.processBlock (pos, block, left.data() + b * block, right.data() + b * block);
+
+    float maxStep = 0.0f;
+    for (int i = 1; i < block * blocks; ++i)
+        maxStep = std::max (maxStep, std::fabs (left[i] - left[i - 1]));
+
+    CHECK (before > 0.3f);
+    CHECK (left[blocks * block - 1] < before * 0.4f);
+    CHECK (maxStep < 0.02f);
+}

@@ -1255,3 +1255,12 @@ html, body { font-size: 12px; }
   border-color: rgba(227, 164, 85, 0.55); color: var(--amber-hi);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 10px rgba(227, 164, 85, 0.12);
 }
+
+
+/* master meter dBFS scale labels */
+.mixer-view .mm-db-scale { position: relative; width: 34px; flex: none; margin-right: 4px; }
+.mixer-view .mm-db-scale span {
+  position: absolute; right: 0; transform: translateY(50%);
+  font-family: var(--mono); font-size: 7.5px; color: #7e776a; line-height: 1;
+}
+.mixer-view .mm-meter-col { margin-top: 0; }

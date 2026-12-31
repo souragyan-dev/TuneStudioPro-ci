@@ -229,6 +229,7 @@ export class Meter {
     this.holdL = 0;
     this.holdR = 0;
     this.lastDraw = 0;
+    this.clipUntil = 0;
   }
 
   /** levels: linear peak per side (0..1+). Returns nothing; call every animation frame. */
@@ -239,6 +240,7 @@ export class Meter {
     this.peakR = Math.max(levelR, this.peakR * decay);
     this.holdL = Math.max(this.peakL, this.holdL - 0.004);
     this.holdR = Math.max(this.peakR, this.holdR - 0.004);
+    if (this.peakL >= 0.999 || this.peakR >= 0.999) this.clipUntil = now + 2000;
 
     const { ctx, canvas } = this;
     const fallbackW = parseFloat(canvas.style.width) || 12;
@@ -254,37 +256,59 @@ export class Meter {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#080a0c';
+    ctx.fillStyle = '#07090b';
     ctx.fillRect(0, 0, W, H);
-    // faint LED ladder so an idle meter still reads as a professional ladder
+
+    // dBFS calibrated scale: −60 dB (bottom) … 0 dB … +6 dB (top)
+    const MIN_DB = -60;
+    const MAX_DB = 6;
+    const dbOf = (linear) => (linear > 1e-7 ? 20 * Math.log10(linear) : MIN_DB);
+    const yOfDb = (db) => H * (1 - Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB))));
+
     ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-    const segments = 24;
-    for (let s = 1; s < segments; s++) {
-      const y = Math.round((H * s) / segments);
-      ctx.fillRect(1, y, W - 2, 1);
+    for (let db = MIN_DB + 3; db < MAX_DB; db += 3) {
+      ctx.fillRect(1, Math.round(yOfDb(db)), W - 2, 1);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    for (const db of [-48, -36, -24, -18, -12, -6, -3, 0, 3]) {
+      const y = Math.round(yOfDb(db));
+      const len = Math.min(W - 1, db % 6 === 0 ? 4 : 2);
+      ctx.fillRect(0, y, len, 1);
+      ctx.fillRect(W - len, y, len, 1);
     }
 
-    const toY = (v) => H - clamp(v, 0, 1.5) * (H / 1.25);
-    const barW = W / 2 - 2;
+    const barW = Math.max(1, W / 2 - 2);
+    const grad = ctx.createLinearGradient(0, H, 0, 0);
+    const addStop = (db, color) => grad.addColorStop(
+      Math.max(0, Math.min(1, (db - MIN_DB) / (MAX_DB - MIN_DB))), color,
+    );
+    addStop(MIN_DB, '#1f5c3c');
+    addStop(-30, '#2f8d5c');
+    addStop(-18, '#63c07f');
+    addStop(-12, '#a8cf6a');
+    addStop(-6, '#e3c86a');
+    addStop(-3, '#e0894a');
+    addStop(0, '#e05a4c');
+    addStop(3, '#ff8074');
+    addStop(MAX_DB, '#ff9a8f');
 
-    const drawBar = (x, v, hold) => {
-      const top = toY(v);
-      const grad = ctx.createLinearGradient(0, H, 0, 0);
-      grad.addColorStop(0, '#3f9d68');
-      grad.addColorStop(0.62, '#72d79a');
-      grad.addColorStop(0.82, '#e3c86a');
-      grad.addColorStop(0.94, '#e08a4a');
-      grad.addColorStop(1, '#e05a4c');
+    const drawBar = (x, peakLinear, holdLinear) => {
+      const yTop = yOfDb(dbOf(peakLinear));
       ctx.fillStyle = grad;
-      ctx.fillRect(x, top, barW, H - top);
-      if (hold > 0.001) {
-        ctx.fillStyle = hold > 0.99 ? '#ff8074' : '#f1e6d2';
-        ctx.fillRect(x, toY(hold) - 2, barW, 2);
+      ctx.fillRect(x, yTop, barW, H - yTop);
+      if (holdLinear > 1e-5) {
+        const hy = Math.round(yOfDb(dbOf(holdLinear)));
+        ctx.fillStyle = holdLinear >= 0.999 ? '#ff8a7c' : '#f1e6d2';
+        ctx.fillRect(x, Math.max(0, hy - 2), barW, 2);
       }
     };
-
     drawBar(1, this.peakL, this.holdL);
     drawBar(W / 2 + 2, this.peakR, this.holdR);
+
+    if (this.clipUntil && now < this.clipUntil) {
+      ctx.fillStyle = '#ff5a4a';
+      ctx.fillRect(0, 0, W, 3);
+    }
   }
 }
 

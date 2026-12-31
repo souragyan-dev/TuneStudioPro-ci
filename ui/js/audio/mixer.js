@@ -77,7 +77,9 @@ class Biquad {
     const y = this.b0 * x + this.z1;
     this.z1 = this.b1 * x - this.a1 * y + this.z2;
     this.z2 = this.b2 * x - this.a2 * y;
-    return y;
+    // flush subnormal decay tails to keep long sessions fast and click-free
+    if (Math.abs(this.z1) < 1e-20 && Math.abs(this.z2) < 1e-20) { this.z1 = 0; this.z2 = 0; }
+    return Math.abs(y) < 1e-18 ? 0 : y;
   }
 }
 
@@ -93,6 +95,7 @@ class Comb {
   process(x) {
     const out = this.buf[this.idx];
     this.store = out * (1 - this.damp) + this.store * this.damp;
+    if (Math.abs(this.store) < 1e-20) this.store = 0;
     this.buf[this.idx] = x + this.store * this.feedback;
     this.idx = (this.idx + 1) % this.buf.length;
     return out;
@@ -402,6 +405,10 @@ export class Mixer {
         state: createInsertState(slot, sr),
       })),
       latency: (track.inserts || []).reduce((sum, slot) => sum + (slot.bypassed ? 0 : Math.max(0, slot.latencySamples || 0)), 0),
+      // de-zipper state: gain / pan ramp smoothly toward their targets
+      smoothGain: null,
+      smoothPanL: null,
+      smoothPanR: null,
     }));
 
     this.maxLatency = this.tracks.reduce((max, t) => Math.max(max, t.latency), 0);
@@ -565,13 +572,23 @@ export class Mixer {
       const [l1, r1] = panGains(panEnd ?? track.pan);
       const inv = 1 / frames;
       const send = track.send;
+      const smoothCoeff = 1 - Math.exp(-1 / (0.005 * sr)); // 5 ms de-zipper
+      if (track.smoothGain == null) {
+        track.smoothGain = gStart;
+        track.smoothPanL = l0;
+        track.smoothPanR = r0;
+      }
 
       for (let i = 0; i < frames; i++) {
         const t = i * inv;
-        const gl = (l0 + (l1 - l0) * t) * (gStart + (gEnd - gStart) * t);
-        const gr = (r0 + (r1 - r0) * t) * (gStart + (gEnd - gStart) * t);
-        trackL[i] *= gl;
-        trackR[i] *= gr;
+        const targetG = gStart + (gEnd - gStart) * t;
+        const targetL = l0 + (l1 - l0) * t;
+        const targetR = r0 + (r1 - r0) * t;
+        track.smoothGain += (targetG - track.smoothGain) * smoothCoeff;
+        track.smoothPanL += (targetL - track.smoothPanL) * smoothCoeff;
+        track.smoothPanR += (targetR - track.smoothPanR) * smoothCoeff;
+        trackL[i] *= track.smoothPanL * track.smoothGain;
+        trackR[i] *= track.smoothPanR * track.smoothGain;
       }
 
       // 5. plugin delay compensation: every path is delayed to the longest one
@@ -599,13 +616,15 @@ export class Mixer {
     // 6. reverb return
     this.reverb.process(sendL, sendR, frames, outL, outR, this.reverbReturn);
 
-    // 7. master
-    const mv = this.masterVolume;
+    // 7. master (gain changes are de-zippered over ~5 ms)
     let peakL = 0;
     let peakR = 0;
+    const masterCoeff = 1 - Math.exp(-1 / (0.005 * sr));
+    if (this.smoothMaster == null) this.smoothMaster = this.masterVolume;
     for (let i = 0; i < frames; i++) {
-      const l = outL[i] * mv;
-      const r = outR[i] * mv;
+      this.smoothMaster += (this.masterVolume - this.smoothMaster) * masterCoeff;
+      const l = outL[i] * this.smoothMaster;
+      const r = outR[i] * this.smoothMaster;
       outL[i] = l;
       outR[i] = r;
       const al = Math.abs(l);

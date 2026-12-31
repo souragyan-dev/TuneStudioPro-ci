@@ -150,10 +150,18 @@ export function createMixerUI({ store, engine, app }) {
       onCommit: (v) => actions.updateProject(store, { master: { ...store.project.master, reverbReturnDb: v } }, 'Reverb return'),
     });
 
+    // dBFS scale labels beside the master meter (−60 … +6 dB, same mapping as Meter)
+    const dbScale = el('div', { class: 'mm-db-scale' });
+    for (const db of [3, 0, -3, -6, -12, -18, -24, -36, -48]) {
+      const bottom = ((db + 60) / 66) * 100;
+      dbScale.append(el('span', { style: { bottom: `${bottom}%` } }, db > 0 ? `+${db}` : String(db)));
+    }
+
     const node = el('div', { class: 'mixer-master console-master' },
       el('div', { class: 'mm-head' }, el('span', { class: 'mm-badge' }, 'MASTER'), 'Bus Out'),
       el('div', { class: 'mm-body' },
         el('div', { class: 'mm-meter-col' }, meter.canvas),
+        dbScale,
         el('div', { class: 'mm-side' },
           el('div', { class: 'lufs-readout' },
             el('div', {}, el('div', { class: 'cap' }, 'LUFS-M'), lufsM),

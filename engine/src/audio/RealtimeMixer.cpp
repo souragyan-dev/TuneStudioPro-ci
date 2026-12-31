@@ -142,7 +142,12 @@ inline double biquadProcess (double& z1, double& z2, const double* b, const doub
     const double y = b[0] * x + z1;
     z1 = b[1] * x - a[0] * y + z2;
     z2 = b[2] * x - a[1] * y;
-    return y;
+    if (std::fabs (z1) < 1e-20 && std::fabs (z2) < 1e-20)
+    {
+        z1 = 0.0;
+        z2 = 0.0;
+    }
+    return std::fabs (y) < 1e-18 ? 0.0 : y;
 }
 } // namespace
 
@@ -307,6 +312,7 @@ void RealtimeMixer::setProject (const Project& project)
     const double bpm = project.tempo.bpm > 0.0 ? project.tempo.bpm : 120.0;
     ticksPerSample = (bpm * kTicksPerQuarter) / (sampleRate * 60.0);
     masterVolume = gainFromDb (project.master.volumeDb);
+    smoothMaster = -1.0;
     anySolo = false;
     tracks.clear();
     liveNotes.clear();
@@ -702,13 +708,25 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
         const double l0 = panSide (panStart, false), r0 = panSide (panStart, true);
         const double l1 = panSide (panEnd, false), r1 = panSide (panEnd, true);
         const double inv = 1.0 / static_cast<double> (numFrames);
+        const double smoothCoef = 1.0 - std::exp (-1.0 / (0.005 * sampleRate));
+        if (track.smoothGain < 0.0)
+        {
+            track.smoothGain = gStart;
+            track.smoothPanL = l0;
+            track.smoothPanR = r0;
+        }
 
         for (int i = 0; i < numFrames; ++i)
         {
             const double t = static_cast<double> (i) * inv;
-            const double g = gStart + (gEnd - gStart) * t;
-            left[i] *= (l0 + (l1 - l0) * t) * g;
-            right[i] *= (r0 + (r1 - r0) * t) * g;
+            const double targetG = gStart + (gEnd - gStart) * t;
+            const double targetL = l0 + (l1 - l0) * t;
+            const double targetR = r0 + (r1 - r0) * t;
+            track.smoothGain += (targetG - track.smoothGain) * smoothCoef;
+            track.smoothPanL += (targetL - track.smoothPanL) * smoothCoef;
+            track.smoothPanR += (targetR - track.smoothPanR) * smoothCoef;
+            left[i] *= track.smoothPanL * track.smoothGain;
+            right[i] *= track.smoothPanR * track.smoothGain;
         }
 
         applyDelay (track, left, numFrames, false);
@@ -728,12 +746,15 @@ void RealtimeMixer::processBlock (std::int64_t startSample, int numFrames, float
             trackPeaks[ti] = peak;
     }
 
-    const float gain = static_cast<float> (masterVolume);
+    const double masterCoef = 1.0 - std::exp (-1.0 / (0.005 * sampleRate));
+    if (smoothMaster < 0.0)
+        smoothMaster = masterVolume;
     float pkL = 0.0f, pkR = 0.0f;
     for (int i = 0; i < numFrames; ++i)
     {
-        const float l = outLeft[i] * gain;
-        const float r = outRight[i] * gain;
+        smoothMaster += (masterVolume - smoothMaster) * masterCoef;
+        const float l = static_cast<float> (outLeft[i] * smoothMaster);
+        const float r = static_cast<float> (outRight[i] * smoothMaster);
         outLeft[i] = l;
         outRight[i] = r;
         pkL = std::max (pkL, std::fabs (l));
