@@ -24,6 +24,9 @@ import { openMidiToolsDialog } from './ui/miditools.js';
 import { openVocalToolsDialog } from './ui/vocaltools.js';
 import { openShortcutsDialog } from './ui/shortcuts.js';
 import { openExportDialog } from './ui/exportdialog.js';
+import { openSongSetupDialog } from './ui/songsetupdialog.js';
+import { openPreferencesDialog } from './ui/preferencesdialog.js';
+import { openPluginManagerDialog } from './ui/pluginmanagerdialog.js';
 import { createMenuBar } from './ui/menubar.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
@@ -424,6 +427,20 @@ const app = {
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
   openExportMix() { return openExportDialog({ store, app, tab: 'mixdown' }); },
+  openSongSetup() { return openSongSetupDialog({ store, app }); },
+  openPreferences() { return openPreferencesDialog({ store }); },
+  openPluginManager() { return openPluginManagerDialog({ store, app }); },
+  openEditorTab(tab) { editorUI?.showTab?.(tab); },
+  openBrowserTab(tab) {
+    store.panels.browser = true;
+    applyPanels(); store.emit('view');
+    browserUI?.showTab?.(tab);
+  },
+  importAudio() { app.openBrowserTab('files'); browserUI?.importAudio?.(); },
+  toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => toast('Full screen is not available here'));
+  },
   openExportStems() { return openExportDialog({ store, app, tab: 'stems' }); },
   openExportSelectedStems() {
     const ids = (store.selection.trackIds && store.selection.trackIds.length)
@@ -688,6 +705,7 @@ async function main() {
           break;
         case 'plugins':
           store.scannedPlugins = message.list || [];
+          store.emit('plugins');
           browserUI?.refresh();
           toast(`${store.scannedPlugins.length} plugins found`);
           break;

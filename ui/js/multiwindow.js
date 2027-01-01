@@ -99,8 +99,8 @@ export function createMultiWindow({ store, engine, app, bridge = null }) {
       try { popup.focus(); } catch (error) { /* ignore */ }
       return true;
     }
-    if (typeof BroadcastChannel === 'undefined') {
-      toast('This browser cannot sync a second window (no BroadcastChannel)');
+    if (typeof BroadcastChannel === 'undefined' && typeof localStorage === 'undefined') {
+      toast('This browser cannot sync a second window');
       return false;
     }
     if (!screenDetails && typeof window.getScreenDetails === 'function') {

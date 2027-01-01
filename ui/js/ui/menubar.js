@@ -1,8 +1,11 @@
 // Top menu bar modelled on Studio One: Project, Edit, Track, Event, Audio,
-// View, Settings and Help with full submenus wired to real commands.
+// View, Settings and Help with full submenus wired to real commands. Every
+// item runs through the same actions as the rest of the app and lands in Undo.
 
-import { el, toast, openDialog } from '../controls.js';
+import { el, toast, openDialog, promptDialog } from '../controls.js';
 import * as actions from '../actions.js';
+import * as tools from '../projecttools.js';
+import { TEMPLATES, applyTemplate } from '../templates.js';
 import { COMMANDS, runCommand } from '../macros.js';
 import { buildMenuElement } from './popupmenu.js';
 
@@ -24,6 +27,11 @@ const PLUGIN_TYPES = [
 
 function selectedTrack(ctx) {
   return ctx.store.findTrack(ctx.store.selection.trackId) || null;
+}
+
+function selectedClip(ctx) {
+  const clipId = ctx.store.selection.clipIds[0];
+  return clipId ? ctx.store.findClip(clipId) : null;
 }
 
 function pluginInsertMenu(ctx) {
@@ -55,6 +63,12 @@ function processClip(ctx, processId) {
   if (!found) { toast('Select an audio clip first'); return; }
   const done = actions.processClipSource(ctx.store, clipId, processId);
   toast(done ? 'Process applied' : 'Nothing to process');
+}
+
+function withClip(ctx, fn) {
+  const found = selectedClip(ctx);
+  if (!found) { toast('Select a clip first'); return; }
+  fn(found.track, found.clip);
 }
 
 function showAbout() {
@@ -114,30 +128,51 @@ function buildMenus() {
   return [
     {
       id: 'project', label: 'Project',
-      items: [
-        ['New project / templates…', command('newProject')],
-        ['Open project…', command('openProject')],
-        ['Save project', command('save')],
+      items: (ctx) => [
+        ['New', [
+          ['New Session…', command('newProject')],
+          '-',
+          ...TEMPLATES.map((template) => [`From Template: ${template.name}`, () => {
+            promptDialog('New session from template', 'Session name', template.name, (name) => {
+              applyTemplate(ctx.store, template.id, String(name || template.name).trim() || template.name);
+              toast(`New session: ${template.name}`);
+            });
+          }]),
+        ]],
+        ['Open Project…', command('openProject')],
+        ['Import', [
+          ['Audio Files…', () => ctx.app.importAudio()],
+          ['Project Bundle (.tune.zip)…', command('openProject')],
+          ['Pro Tools Exchange (ZIP)…', () => ctx.app.openSession()],
+          ['AAF / OMF…', () => ctx.app.openSession()],
+        ]],
+        '-',
+        ['Save Project', command('save')],
+        ['Save a Copy…', command('save')],
         '-',
         ['Export', [
           ['Export Mixdown…', command('exportMix')],
           ['Export Stems…', command('exportStems')],
           ['Export Selected Tracks as Stems…', command('exportSelectedStems')],
           '-',
-          ['Session & delivery bundle…', command('splitter')],
+          ['Session & Delivery Bundle…', command('splitter')],
+          ['Cloud Review Link & Library…', command('cloud')],
         ]],
-        ['Project manager…', command('projectManager')],
-        ['Cloud, review link & library…', command('cloud')],
+        ['Audio I/O Setup…', command('ioSetup')],
         '-',
-        ['Rename project…', (ctx) => ctx.app.renameProject()],
+        ['Song Setup / Project Info…', (context) => context.app.openSongSetup()],
+        ['Project Manager…', command('projectManager')],
+        ['Rename Project…', (context) => context.app.renameProject()],
+        '-',
+        ['Preferences…', (context) => context.app.openPreferences()],
       ],
     },
     {
       id: 'edit', label: 'Edit',
-      items: [
+      items: (ctx) => [
         ['Undo', command('undo')],
         ['Redo', command('redo')],
-        ['Undo history…', command('history')],
+        ['Undo History…', command('history')],
         '-',
         ['Cut', command('cutClips')],
         ['Copy', command('copyClips')],
@@ -145,16 +180,37 @@ function buildMenus() {
         ['Duplicate', command('duplicate')],
         ['Delete', command('delete')],
         '-',
-        ['Select all clips', command('selectAllClips')],
-        ['Deselect all', command('deselectAll')],
+        ['Select All Clips', command('selectAllClips')],
+        ['Select Track Clips', (context) => {
+          const track = selectedTrack(context);
+          if (!track) { toast('Select a track first'); return; }
+          const count = actions.selectAllOnTrack(context.store, track.id);
+          toast(count ? `${count} clip${count > 1 ? 's' : ''} selected` : 'No clips on this track');
+        }],
+        ['Deselect All', command('deselectAll')],
         '-',
-        ['Split at playhead', command('split')],
-        ['Create crossfades', command('crossfade')],
-        ['Quantize notes to 1/16', command('quantizeNotes')],
+        ['Split at Playhead', command('split')],
+        ['Create Crossfades', command('crossfade')],
+        ['Crop to Loop', (context) => {
+          const count = actions.cropToLoop(context.store);
+          toast(count ? `Cropped ${count} clip${count > 1 ? 's' : ''} to loop` : 'Nothing to crop');
+        }],
+        ['Insert Bar (Silence) at Playhead', (context) => {
+          actions.insertBarsAtPlayhead(context.store, 1);
+          toast('Inserted 1 bar at the playhead');
+        }],
+        ['Quantize Notes to 1/16', command('quantizeNotes')],
         '-',
-        ['Nudge clip left', command('nudgeLeft')],
-        ['Nudge clip right', command('nudgeRight')],
-        ['Snap grid: cycle', command('toggleSnap')],
+        ['Nudge Clip Left', command('nudgeLeft')],
+        ['Nudge Clip Right', command('nudgeRight')],
+        ['Snap Grid: Cycle', command('toggleSnap')],
+        '-',
+        ['Open Editor Tabs', [
+          ['Clip Editor', (context) => context.app.openEditorTab('clip')],
+          ['MIDI Editor', (context) => context.app.openEditorTab('midi')],
+          ['Score Editor', (context) => context.app.openEditorTab('score')],
+          ['Automation Editor', (context) => context.app.openEditorTab('automation')],
+        ]],
       ],
     },
     {
@@ -173,11 +229,12 @@ function buildMenus() {
         ['Add Insert (selected track)', pluginInsertMenu(ctx)],
         ['Add Send (selected track)', [
           ['Reverb 0%', () => { const t = selectedTrack(ctx); if (t) actions.setSend(ctx.store, t.id, 'reverb', 0); }],
+          ['Reverb 10%', () => { const t = selectedTrack(ctx); if (t) actions.setSend(ctx.store, t.id, 'reverb', 0.1); }],
           ['Reverb 25%', () => { const t = selectedTrack(ctx); if (t) actions.setSend(ctx.store, t.id, 'reverb', 0.25); }],
           ['Reverb 50%', () => { const t = selectedTrack(ctx); if (t) actions.setSend(ctx.store, t.id, 'reverb', 0.5); }],
           ['Reverb 100%', () => { const t = selectedTrack(ctx); if (t) actions.setSend(ctx.store, t.id, 'reverb', 1); }],
           '-',
-          ['Pre-fader send on / off', command('toggleSendPre')],
+          ['Pre-fader Send On / Off', command('toggleSendPre')],
         ]],
         ['Routing', routingItems(ctx)],
         ['Automation', [
@@ -191,120 +248,176 @@ function buildMenus() {
           ['Mode: Write', command('automationWrite')],
           ['Mode: Off', command('automationOff')],
         ]],
-        ['Mute Selected Track', (ctx) => toggleTrack(ctx, 'mute')],
-        ['Solo Selected Track', (ctx) => toggleTrack(ctx, 'solo')],
-        ['Arm Selected Track', (ctx) => toggleTrack(ctx, 'armed')],
-        ['Clear All Solo', command('clearSolo')],
-        ['Mute All Tracks', command('muteAll')],
-        ['Unmute All Tracks', command('unmuteAll')],
+        ['Track State', [
+          ['Mute / Unmute Selected Track', (context) => toggleTrack(context, 'mute')],
+          ['Solo / Unsolo Selected Track', (context) => toggleTrack(context, 'solo')],
+          ['Arm / Disarm Selected Track', (context) => toggleTrack(context, 'armed')],
+          ['Clear All Solo', command('clearSolo')],
+          ['Mute All Tracks', command('muteAll')],
+          ['Unmute All Tracks', command('unmuteAll')],
+          ['Bypass All Inserts', command('toggleAllInserts')],
+        ]],
+        ['Freeze / Render Selected Track', async (context) => {
+          const track = selectedTrack(context);
+          if (!track) { toast('Select a track first'); return; }
+          if (track.frozen) { tools.unfreezeTrack(context.store, track.id); toast(`Unfrozen ${track.name}`); return; }
+          toast(`Freezing ${track.name}…`);
+          const result = await tools.freezeTrack(context.store, track.id);
+          toast(result ? `Frozen (${result.seconds.toFixed(1)}s)` : 'Nothing to freeze');
+        }],
         '-',
         ['Rename Selected Track…', command('renameTrack')],
         ['Duplicate Selected Track with Clips', command('duplicateTrack')],
         ['Delete Selected Track', command('deleteTrack')],
-        '-',
-        ['Track versions, groups, markers…', command('projectManager')],
+        ['Track Versions, Groups & Markers…', command('projectManager')],
       ],
     },
     {
       id: 'clip', label: 'Event',
-      items: [
+      items: (ctx) => [
         ['Split at Playhead', command('split')],
         ['Duplicate', command('duplicate')],
         ['Delete', command('delete')],
         ['Copy', command('copyClips')],
+        ['Cut', command('cutClips')],
         ['Paste', command('pasteClips')],
         '-',
-        ['Pitch +1 semitone', (ctx) => shiftPitch(ctx, 1)],
-        ['Pitch −1 semitone', (ctx) => shiftPitch(ctx, -1)],
-        ['Normalise to −1 dB', (ctx) => processClip(ctx, 'normalize')],
-        ['Remove clicks', (ctx) => processClip(ctx, 'declick')],
-        ['Trim silence', (ctx) => processClip(ctx, 'trim')],
+        ['Pitch', [
+          ['Pitch +1 semitone', (context) => shiftPitch(context, 1)],
+          ['Pitch −1 semitone', (context) => shiftPitch(context, -1)],
+          ['Pitch +1 octave', (context) => shiftPitch(context, 12)],
+          ['Pitch −1 octave', (context) => shiftPitch(context, -12)],
+        ]],
+        ['Audio Processing', [
+          ['Normalise to −1 dB', (context) => processClip(context, 'normalize')],
+          ['Remove clicks / pops', (context) => processClip(context, 'declick')],
+          ['Trim silence', (context) => processClip(context, 'trim')],
+        ]],
+        ['Fades & Crossfades', [
+          ['Fade In', command('fadeIn')],
+          ['Fade Out', command('fadeOut')],
+          ['Create Crossfades', command('crossfade')],
+        ]],
+        ['Show Take Lanes', command('toggleLanes')],
         '-',
-        ['Fade in', command('fadeIn')],
-        ['Fade out', command('fadeOut')],
-        ['Create crossfades', command('crossfade')],
-        ['Show take lanes', command('toggleLanes')],
+        ['Audio Analysis', [
+          ['Analyse Clip (key, chords, tempo)', (context) => withClip(context, (track, clip) => {
+            const result = actions.analyzeClip(context.store, clip.id);
+            const keyName = typeof result?.key === 'string' ? result.key : result?.key?.name;
+            toast(result ? `Key ${keyName || '—'} · ${result.chords?.length || 0} chords · ${Math.round(result.tempo ?? context.store.project.tempo.bpm)} BPM` : 'Could not analyse');
+          })],
+          ['Separate Clip Stems (drums / bass / vocal / other)', (context) => withClip(context, (track, clip) => {
+            const stems = actions.separateClipStems(context.store, clip.id);
+            toast(stems ? `${stems.length} stem tracks created` : 'Nothing to separate');
+          })],
+          ['Transcribe Melody to MIDI Track', (context) => withClip(context, (track, clip) => {
+            const count = actions.transcribeToMidiTrack(context.store, clip.id);
+            toast(count ? `${count} notes transcribed to a MIDI track` : 'Could not transcribe');
+          })],
+          ['Transcribe Drums to MIDI Track', (context) => withClip(context, (track, clip) => {
+            const count = actions.transcribeDrumsToMidiTrack(context.store, clip.id);
+            toast(count ? `${count} drum notes transcribed to a MIDI track` : 'Could not transcribe');
+          })],
+        ]],
         '-',
-        ['Vocal tools (pitch, noise, alignment)…', (ctx) => ctx.app.openVocalTools()],
-        ['MIDI tools (drum editor, transforms)…', (ctx) => ctx.app.openMidiTools()],
+        ['Vocal Tools (pitch, noise, alignment)…', (context) => context.app.openVocalTools()],
+        ['MIDI Tools (drum editor, transforms)…', (context) => context.app.openMidiTools()],
+        ['Clip Editor…', (context) => context.app.openEditorTab('clip')],
       ],
     },
     {
       id: 'audio', label: 'Audio',
-      items: [
-        ['Audio device & recording…', command('audioSettings')],
-        ['Audio I/O Setup…', command('ioSettings')],
-        ['Tuning & microtonal…', command('tuning')],
-        ['Controllers & network audio…', command('controllers')],
+      items: (ctx) => [
+        ['Audio Device Settings…', command('audioSettings')],
+        ['Audio I/O Setup…', command('ioSetup')],
+        ['Song Setup / Project Info…', (context) => context.app.openSongSetup()],
+        '-',
+        ['Tuning & Microtonal…', command('tuning')],
+        ['Controllers & Network Audio…', command('controllers')],
         ['Surround / Atmos…', command('surround')],
         '-',
-        ['Scan VST3 / AU plugins', (ctx) => ctx.app.scanPlugins()],
-        ['MIDI tools…', (ctx) => ctx.app.openMidiTools()],
-        ['Vocal tools…', (ctx) => ctx.app.openVocalTools()],
+        ['Detect Tempo / Key / Chords', (context) => withClip(context, (track, clip) => {
+          const result = actions.analyzeClip(context.store, clip.id);
+          const keyName = typeof result?.key === 'string' ? result.key : result?.key?.name;
+          toast(result ? `Tempo ${Math.round(result.tempo ?? context.store.project.tempo.bpm)} BPM · Key ${keyName || '—'}` : 'Select an audio clip');
+        })],
+        ['Separate Stems from Selected Clip', (context) => withClip(context, (track, clip) => {
+          const stems = actions.separateClipStems(context.store, clip.id);
+          toast(stems ? `${stems.length} stems created` : 'Nothing to separate');
+        })],
         '-',
-        ['Plugin management', [
-          ['Scan VST3 / AU plugins', (ctx) => ctx.app.scanPlugins()],
-          ['Open Patch Browser', (ctx) => { ctx.app.setView('arrange'); ctx.app.togglePanel('browser'); }],
-          ['Show plugins in Browser', () => toast('Open Browser → Plugins')],
-        ]],
+        ['Plug-in Manager…', (context) => context.app.openPluginManager()],
+        ['Scan VST3 / AU Plugins', (context) => context.app.scanPlugins()],
+        ['Patch Browser', (context) => context.app.openBrowserTab('plugins')],
+        ['MIDI Tools…', (context) => context.app.openMidiTools()],
+        ['Vocal Tools…', (context) => context.app.openVocalTools()],
       ],
     },
     {
       id: 'view', label: 'View',
-      items: [
-        ['Workspaces', [
-          ['Arrange', command('viewArrange')],
-          ['Mix / Console', command('viewMix')],
-          ['Mastering', command('viewMaster')],
-          ['Analysis', command('viewAnalysis')],
-          ['Routing', command('viewRouting')],
-        ]],
-        ['Panels', [
-          ['Browser panel', command('toggleBrowser')],
-          ['Inspector panel', command('toggleInspector')],
-          ['Editor panel', command('toggleEditor')],
-        ]],
-        ['Zoom', [
-          ['Zoom in', command('zoomIn')],
-          ['Zoom out', command('zoomOut')],
-          ['Zoom to fit song', command('zoomFit')],
-        ]],
-        '-',
-        ['Mixer on second display (timeline stays here)', command('secondScreen')],
-        ['Close second-display mixer window', (ctx) => ctx.app.closeMixerWindow()],
-        '-',
-        ['Voice commands & command palette', command('voice')],
-        ['Shortcuts & macros…', command('shortcuts')],
-      ],
+      items: (ctx) => {
+        const view = ctx.store.view;
+        const panels = ctx.store.panels;
+        return [
+          ['Workspaces', [
+            { label: 'Arrange', checked: view === 'arrange', handler: command('viewArrange') },
+            { label: 'Mix / Console', checked: view === 'mix', handler: command('viewMix') },
+            { label: 'Mastering', checked: view === 'master', handler: command('viewMaster') },
+            { label: 'Analysis', checked: view === 'analysis', handler: command('viewAnalysis') },
+            { label: 'Routing', checked: view === 'routing', handler: command('viewRouting') },
+          ]],
+          ['Panels', [
+            { label: 'Browser', checked: !!panels.browser, handler: command('toggleBrowser') },
+            { label: 'Inspector', checked: !!panels.inspector, handler: command('toggleInspector') },
+            { label: 'Editor', checked: !!panels.editor, handler: command('toggleEditor') },
+            { label: 'Video / Picture', handler: (context) => context.app.openVideo() },
+          ]],
+          ['Zoom', [
+            ['Zoom In', command('zoomIn')],
+            ['Zoom Out', command('zoomOut')],
+            ['Zoom to Fit Song', command('zoomFit')],
+          ]],
+          '-',
+          ['Mixer on Second Display (timeline stays here)', command('secondScreen')],
+          ['Close Second-Display Mixer Window', (context) => context.app.closeMixerWindow()],
+          ['Full Screen', (context) => context.app.toggleFullscreen()],
+          '-',
+          ['Voice Commands & Command Palette', command('voice')],
+          ['Shortcuts & Macros…', command('shortcuts')],
+          ['Reset Workspace Layout', (context) => {
+            context.store.panels = { browser: window.innerWidth > 900, inspector: window.innerWidth > 900, editor: true };
+            context.app.setView('arrange');
+            context.store.emit('view');
+            toast('Workspace reset');
+          }],
+        ];
+      },
     },
     {
       id: 'settings', label: 'Settings',
-      items: [
-        ['Audio settings…', command('audioSettings')],
-        ['Audio I/O Setup…', command('ioSettings')],
-        ['Tuning & microtonal…', command('tuning')],
-        ['Shortcuts & macros…', command('shortcuts')],
+      items: (ctx) => [
+        ['Song Setup / Project Info…', (context) => context.app.openSongSetup()],
+        ['Audio Device Settings…', command('audioSettings')],
+        ['Audio I/O Setup…', command('ioSetup')],
+        ['Tuning & Microtonal…', command('tuning')],
+        '-',
+        ['Shortcuts & Macros…', command('shortcuts')],
         ['Controllers (MCU / OSC / EuCon)…', command('controllers')],
-        ['Network audio (Dante / AES67)…', command('controllers')],
+        ['Network Audio (Dante / AES67)…', command('controllers')],
         ['Surround / Atmos…', command('surround')],
         '-',
-        ['Project manager…', command('projectManager')],
-        ['Cloud, review & library…', command('cloud')],
-        '-',
-        ['Reset workspace layout', (ctx) => {
-          ctx.store.panels = { browser: window.innerWidth > 900, inspector: window.innerWidth > 900, editor: true };
-          ctx.app.setView('arrange');
-          ctx.store.emit('view');
-          toast('Workspace reset');
-        }],
+        ['Plug-in Manager…', (context) => context.app.openPluginManager()],
+        ['Preferences…', (context) => context.app.openPreferences()],
+        ['Project Manager…', command('projectManager')],
+        ['Cloud, Review & Library…', command('cloud')],
       ],
     },
     {
       id: 'help', label: 'Help',
-      items: [
-        ['Voice commands (Ctrl/Cmd+K)', command('voice')],
-        ['Keyboard shortcuts & Macros…', command('shortcuts')],
-        ['Project manager & tools…', command('projectManager')],
+      items: (ctx) => [
+        ['Voice Commands (Ctrl/Cmd+K)', command('voice')],
+        ['Keyboard Shortcuts & Macros…', command('shortcuts')],
+        ['Project Manager & Tools…', command('projectManager')],
         '-',
         ['About Tune Studio Pro', () => showAbout()],
       ],
@@ -336,9 +449,9 @@ export function createMenuBar({ store, engine = null, app }) {
     popup = buildMenuElement(items, close, ctx);
     popup.classList.add('menu-popup-root');
     popup.style.zIndex = '350';
-    popup.style.minWidth = '220px';
+    popup.style.minWidth = '230px';
     const rect = button.getBoundingClientRect();
-    popup.style.left = `${Math.max(6, Math.min(rect.left, window.innerWidth - 296))}px`;
+    popup.style.left = `${Math.max(6, Math.min(rect.left, window.innerWidth - 316))}px`;
     popup.style.top = `${rect.bottom + 2}px`;
     document.body.append(popup);
   };

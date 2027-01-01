@@ -6,20 +6,30 @@
 import * as actions from './actions.js';
 
 export const SESSION_CHANNEL = 'tune-studio-session-v1';
+const STATE_KEY = 'tune.session.state.v1';
+const HELLO_KEY = 'tune.session.hello.v1';
+const CMD_KEY = 'tune.session.cmd.v1';
+const METER_KEY = 'tune.session.meters.v1';
 
 /**
- * Creates the main-window side of the bridge. Returns null when the browser
- * has no BroadcastChannel (the second window is unavailable there).
+ * Creates the main-window side of the bridge. State travels over
+ * BroadcastChannel and is also mirrored to localStorage so the detached
+ * mixer works across separate WebViews (desktop app) as well as browser tabs.
  */
 export function createSessionBridge({ store, engine, app }) {
-  if (typeof BroadcastChannel === 'undefined') return null;
-  const channel = new BroadcastChannel(SESSION_CHANNEL);
+  if (typeof BroadcastChannel === 'undefined' && typeof localStorage === 'undefined') return null;
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(SESSION_CHANNEL) : null;
   let meterTimer = null;
+  let storageTimer = null;
   let closed = false;
+  let seq = 0;
+  const seenCommands = new Set();
 
   const post = (message) => {
     if (closed) return;
-    try { channel.postMessage(message); } catch (error) { /* ignore */ }
+    if (channel) {
+      try { channel.postMessage(message); } catch (error) { /* ignore */ }
+    }
   };
 
   const transportSnapshot = () => ({
@@ -30,8 +40,10 @@ export function createSessionBridge({ store, engine, app }) {
   });
 
   const postState = () => {
-    post({
+    seq += 1;
+    const message = {
       type: 'state',
+      seq,
       project: store.project,
       selection: {
         trackId: store.selection.trackId,
@@ -42,13 +54,15 @@ export function createSessionBridge({ store, engine, app }) {
       transport: transportSnapshot(),
       positionTicks: typeof store.positionTicks === 'function' ? store.positionTicks() : 0,
       view: store.view,
-    });
+    };
+    post(message);
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(message)); } catch (error) { /* quota or disabled */ }
   };
 
   const postMeters = () => {
     const meters = engine && engine.meters;
     if (!meters) return;
-    post({
+    const message = {
       type: 'meters',
       meters: {
         trackPeaks: Array.from(meters.trackPeaks || []),
@@ -60,7 +74,9 @@ export function createSessionBridge({ store, engine, app }) {
         truePeak: meters.truePeak || 0,
         cpu: meters.cpu || 0,
       },
-    });
+    };
+    post(message);
+    try { localStorage.setItem(METER_KEY, JSON.stringify(message)); } catch (error) { /* ignore */ }
   };
 
   const findInsert = (trackId, insertId) => {
@@ -110,26 +126,40 @@ export function createSessionBridge({ store, engine, app }) {
     }
   };
 
-  channel.onmessage = (event) => {
-    const message = event.data;
+  const handleIncoming = (message) => {
     if (!message || typeof message !== 'object') return;
+    if (message.id) {
+      if (seenCommands.has(message.id)) return;
+      seenCommands.add(message.id);
+      if (seenCommands.size > 200) seenCommands.delete(seenCommands.values().next().value);
+    }
     if (message.type === 'hello') {
       postState();
       postMeters();
     } else if (message.type === 'command') {
       handleCommand(message);
-      // the store emits project/selection after actions; selection-only
-      // commands also need a fresh snapshot
       postState();
     }
   };
+
+  if (channel) channel.onmessage = (event) => handleIncoming(event.data);
+  window.addEventListener('storage', (event) => {
+    if (event.key === HELLO_KEY) {
+      handleIncoming({ type: 'hello', id: `hello-${Date.now()}-${Math.random()}` });
+    } else if (event.key === CMD_KEY && event.newValue) {
+      try { handleIncoming(JSON.parse(event.newValue)); } catch (error) { /* ignore */ }
+    }
+  });
 
   const stateEvents = ['project', 'selection', 'transport', 'view'];
   for (const topic of stateEvents) store.on(topic, postState);
 
   meterTimer = setInterval(() => {
     if (store.transport.playing) postMeters();
-  }, 50);
+  }, 80);
+
+  // A late-joining mixer window gets the current snapshot immediately.
+  postState();
 
   return {
     postState,
@@ -137,7 +167,7 @@ export function createSessionBridge({ store, engine, app }) {
     close() {
       closed = true;
       if (meterTimer) clearInterval(meterTimer);
-      try { channel.close(); } catch (error) { /* ignore */ }
+      if (channel) { try { channel.close(); } catch (error) { /* ignore */ } }
     },
   };
 }

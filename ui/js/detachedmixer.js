@@ -109,8 +109,19 @@ export function startDetachedMixer() {
   const host = el('div', { id: 'mixer', class: 'mixer-view dm-mixer' });
   document.body.append(header, host);
 
-  const channel = new BroadcastChannel(SESSION_CHANNEL);
-  const send = (action, payload = {}) => channel.postMessage({ type: 'command', action, ...payload });
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(SESSION_CHANNEL) : null;
+  const STATE_KEY = 'tune.session.state.v1';
+  const HELLO_KEY = 'tune.session.hello.v1';
+  const CMD_KEY = 'tune.session.cmd.v1';
+  const METER_KEY = 'tune.session.meters.v1';
+  let lastSeq = 0;
+  const send = (action, payload = {}) => {
+    const message = { type: 'command', action, id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, ...payload };
+    if (channel) {
+      try { channel.postMessage(message); } catch (error) { /* ignore */ }
+    }
+    try { localStorage.setItem(CMD_KEY, JSON.stringify(message)); } catch (error) { /* ignore */ }
+  };
 
   const ops = {
     selectTrack: (trackId) => { remote.selectTrack(trackId); send('selectTrack', { trackId }); },
@@ -154,10 +165,11 @@ export function startDetachedMixer() {
   const mixerUI = createMixerUI({ store: remote, engine: remoteEngine, app: remoteApp, ops });
 
   let firstState = false;
-  channel.onmessage = (event) => {
-    const message = event.data;
+  const applyIncoming = (message) => {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'state') {
+      if (message.seq && message.seq <= lastSeq) return;
+      if (message.seq) lastSeq = message.seq;
       if (!firstState) {
         firstState = true;
         statusDot.classList.remove('waiting');
@@ -171,6 +183,20 @@ export function startDetachedMixer() {
       remoteEngine.meters = { ...remoteEngine.meters, ...(message.meters || {}) };
     }
   };
+  if (channel) channel.onmessage = (event) => applyIncoming(event.data);
+  window.addEventListener('storage', (event) => {
+    if (event.key === STATE_KEY && event.newValue) {
+      try { applyIncoming(JSON.parse(event.newValue)); } catch (error) { /* ignore */ }
+    } else if (event.key === METER_KEY && event.newValue) {
+      try { applyIncoming(JSON.parse(event.newValue)); } catch (error) { /* ignore */ }
+    }
+  });
+  // show the last mirrored snapshot immediately (helps WebViews that do not
+  // share BroadcastChannel; live updates then arrive through storage events)
+  try {
+    const cached = localStorage.getItem(STATE_KEY);
+    if (cached) applyIncoming(JSON.parse(cached));
+  } catch (error) { /* ignore */ }
 
   const frame = (now) => {
     mixerUI.tick(now);
@@ -178,14 +204,20 @@ export function startDetachedMixer() {
   };
   requestAnimationFrame(frame);
 
+  const helloMessage = () => ({ type: 'hello', id: `hello-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  const ping = () => {
+    if (firstState) return;
+    if (channel) { try { channel.postMessage(helloMessage()); } catch (error) { /* ignore */ } }
+    try { localStorage.setItem(HELLO_KEY, String(Date.now()) + Math.random()); } catch (error) { /* ignore */ }
+  };
   const hello = setInterval(() => {
-    channel.postMessage({ type: 'hello' });
+    ping();
     if (firstState) clearInterval(hello);
   }, 600);
-  channel.postMessage({ type: 'hello' });
+  ping();
 
   window.addEventListener('beforeunload', () => {
-    try { channel.postMessage({ type: 'bye' }); channel.close(); } catch (error) { /* ignore */ }
+    try { if (channel) { channel.postMessage({ type: 'bye' }); channel.close(); } } catch (error) { /* ignore */ }
   });
 
   window.tune = { store: remote, engine: remoteEngine, app: remoteApp, detachedMixer: true };

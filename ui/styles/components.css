@@ -1905,3 +1905,20 @@ body.dm-body {
 .ex-result-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 11px; color: var(--text); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
 .ex-result-row:last-of-type { border-bottom: none; }
 .dialog .ex-panel + .ex-panel { margin-top: 4px; }
+
+
+/* ── Song Setup, Preferences, Plug-in Manager ─────────────────────────── */
+.ss-panel { display: flex; flex-direction: column; gap: 4px; }
+.ss-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ss-label { width: 108px; flex: none; font-size: 10.5px; color: var(--text-dim); }
+.ss-row .input { flex: 1; min-width: 0; height: 26px; font-size: 11px; }
+.ss-small { width: 76px; flex: none; }
+.pref-section { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.pref-section:last-of-type { border-bottom: none; }
+.pref-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
+.pref-row select { width: 110px; margin-left: auto; height: 24px; font-size: 11px; }
+.pref-name { flex: none; }
+.pref-hint { margin-left: auto; font-size: 10px; color: var(--text-faint); }
+.pm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px; margin-top: 4px; }
+.pm-item { text-align: left; justify-content: flex-start; height: auto; padding: 5px 8px; font-size: 10.5px; }
+.pm-ext-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

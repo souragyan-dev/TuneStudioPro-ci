@@ -999,5 +999,13 @@ export function createEditor({ store, engine, hostEl }) {
     if (tab === 'midi') drawMidi();
     if (tab === 'score') drawScore();
   });
-  return { refresh: render };
+  return {
+    refresh: render,
+    showTab(nextTab) {
+      if (!['clip', 'midi', 'score', 'automation'].includes(nextTab)) return;
+      hostEl.classList.remove('collapsed');
+      tab = nextTab;
+      render();
+    },
+  };
 }

@@ -81,6 +81,58 @@ export function addBusForTrack(store, trackId, kind = 'bus') {
   return bus;
 }
 
+export function selectAllOnTrack(store, trackId) {
+  const track = store.findTrack(trackId);
+  if (!track) return 0;
+  const ids = track.clips.map((c) => c.id);
+  if (ids.length) store.selectClips(ids);
+  return ids.length;
+}
+
+/** Crops every clip to the loop range (Studio One Edit → Crop to Loop). */
+export function cropToLoop(store) {
+  const { startTicks, endTicks } = store.project.loop;
+  if (endTicks <= startTicks) return 0;
+  let changed = 0;
+  store.do('Crop to loop', (draft) => {
+    for (const track of draft.tracks) {
+      const next = [];
+      for (const clip of track.clips) {
+        const clipStart = clip.startTicks;
+        const clipEnd = clip.startTicks + clip.lengthTicks;
+        if (clipEnd <= startTicks || clipStart >= endTicks) { changed += 1; continue; }
+        const newStart = Math.max(startTicks, clipStart);
+        const newEnd = Math.min(endTicks, clipEnd);
+        if (newStart !== clipStart || newEnd !== clipEnd) {
+          clip.offsetTicks = Math.max(0, (clip.offsetTicks || 0) + (newStart - clipStart));
+          clip.startTicks = newStart;
+          clip.lengthTicks = Math.max(1, newEnd - newStart);
+          changed += 1;
+        }
+        next.push(clip);
+      }
+      track.clips = next;
+    }
+  });
+  return changed;
+}
+
+/** Inserts empty bars at the playhead by shifting every clip that starts after it. */
+export function insertBarsAtPlayhead(store, bars = 1) {
+  const bar = barTicks(store.project);
+  const tick = store.snapTick(store.positionTicks());
+  store.do('Insert silence at playhead', (draft) => {
+    for (const track of draft.tracks) {
+      for (const clip of track.clips) {
+        if (clip.startTicks >= tick) clip.startTicks += bar * bars;
+      }
+    }
+    for (const marker of draft.markers || []) {
+      if (marker.tick >= tick) marker.tick += bar * bars;
+    }
+  });
+}
+
 export function deleteTrack(store, trackId) {
   store.do('Delete track', (draft) => {
     draft.tracks = draft.tracks.filter((t) => t.id !== trackId);

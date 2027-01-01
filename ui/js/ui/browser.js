@@ -269,5 +269,14 @@ export function createBrowser({ store, engine, app }) {
   });
 
   refresh();
-  return { refresh };
+  return {
+    refresh,
+    showTab(id) {
+      if (!TABS.some(([tid]) => tid === id)) return;
+      tab = id;
+      refresh();
+      requestAnimationFrame(() => tabButtons.get(id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    },
+    importAudio() { fileInput.click(); },
+  };
 }
