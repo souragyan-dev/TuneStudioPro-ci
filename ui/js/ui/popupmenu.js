@@ -6,6 +6,19 @@ import { el } from '../controls.js';
 
 let cleanup = null;
 
+function formatMenuShortcut(combo) {
+  if (!combo) return '';
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+  return String(combo).split('+').map((part) => {
+    const lower = part.toLowerCase();
+    if (lower === 'mod') return isMac ? '⌘' : 'Ctrl';
+    if (lower === 'shift') return isMac ? '⇧' : 'Shift';
+    if (lower === 'alt') return isMac ? '⌥' : 'Alt';
+    if (part.length === 1) return part.toUpperCase();
+    return part;
+  }).join(isMac ? '' : '+');
+}
+
 export function closePopupMenu() {
   if (cleanup) { cleanup(); cleanup = null; }
 }
@@ -28,18 +41,22 @@ function buildItems(items, onClose, arg = undefined) {
           onClose();
           item.handler?.(arg, event);
         },
-      }, el('span', { class: 'menu-check' }, item.checked ? '✓' : ''), item.label));
+      }, el('span', { class: 'menu-check' }, item.checked ? '✓' : ''), el('span', { class: 'menu-label' }, item.label),
+      item.shortcut ? el('span', { class: 'menu-shortcut' }, formatMenuShortcut(item.shortcut)) : null));
       continue;
     }
-    const [label, action] = item;
+    const [label, action, shortcut = null] = item;
     if (typeof action === 'function') {
       menu.append(el('button', {
         class: 'menu-item', role: 'menuitem',
         onclick: (event) => { event.stopPropagation(); onClose(); action(arg, event); },
-      }, label));
+      }, el('span', { class: 'menu-label' }, label), shortcut ? el('span', { class: 'menu-shortcut' }, formatMenuShortcut(shortcut)) : null));
     } else if (Array.isArray(action)) {
       const row = el('div', { class: 'menu-sub-wrap' });
-      const button = el('button', { class: 'menu-item has-sub', role: 'menuitem' }, label, el('span', { class: 'menu-arrow' }, '▸'));
+      const button = el('button', { class: 'menu-item has-sub', role: 'menuitem' },
+        el('span', { class: 'menu-label' }, label),
+        shortcut ? el('span', { class: 'menu-shortcut' }, formatMenuShortcut(shortcut)) : null,
+        el('span', { class: 'menu-arrow' }, '▸'));
       let sub = null;
       const openSub = () => {
         for (const other of row.parentElement?.querySelectorAll('.menu-sub-wrap.open') || []) other.classList.remove('open');

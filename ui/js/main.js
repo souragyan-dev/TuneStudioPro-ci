@@ -79,6 +79,64 @@ function hideAppHidden() {
   document.body.classList.remove('app-hidden-mode');
 }
 
+// ── recent files, saved versions, revert (Tune Studio menu) ──────────────
+const RECENT_KEY = 'tune.recent.v1';
+const LASTSAVE_KEY = 'tune.lastsave.v1';
+
+function readRecentFiles() {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (error) { return []; }
+}
+
+function rememberRecent(project) {
+  try {
+    const list = readRecentFiles().filter((entry) => entry.name !== project.name);
+    list.unshift({ name: project.name, at: Date.now(), project: structuredClone(project) });
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6)));
+  } catch (error) { /* storage full or unavailable */ }
+}
+
+function readProjectVersions(projectName) {
+  try {
+    const all = JSON.parse(localStorage.getItem('tune.snapshots.v1') || '{}');
+    return Array.isArray(all[projectName]) ? all[projectName] : [];
+  } catch (error) { return []; }
+}
+
+function openRestoreVersionDialog() {
+  const versions = readProjectVersions(store.project.name);
+  const body = el('div');
+  if (!versions.length) {
+    body.append(el('div', { class: 'empty-note' }, 'No saved versions yet. Use Save New Version… to create one.'));
+  } else {
+    const list = el('div', { class: 'undo-tree' });
+    for (const version of versions) {
+      list.append(el('div', { class: 'undo-node', style: { paddingLeft: '8px', cursor: 'default' } },
+        el('span', {}, `${version.name}${version.description ? ` · ${version.description}` : ''}`),
+        el('span', { class: 'branch-tag', style: { flex: '1', textAlign: 'right' } }, new Date(version.at).toLocaleString()),
+        el('button', {
+          class: 'btn sm active', style: { height: '20px' },
+          onclick: () => {
+            store.replaceProject(structuredClone(version.project), `Restore version · ${version.name}`);
+            toast(`Restored: ${version.name}`);
+            dlg.close();
+          },
+        }, 'Restore')));
+    }
+    body.append(list);
+  }
+  const dlg = openDialog({
+    title: `Restore Version · ${store.project.name}`,
+    body,
+    width: 'min(560px, 100%)',
+    footer: [el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Close')],
+  });
+  return dlg;
+}
+
 const store = new Store();
 store.panels = {
   browser: window.innerWidth > 900,
@@ -238,6 +296,10 @@ store.on('recorded', async (data) => {
 async function saveProject() {
   try {
     const name = await saveProjectBundle(store);
+    try {
+      localStorage.setItem(LASTSAVE_KEY, JSON.stringify(store.project));
+      rememberRecent(store.project);
+    } catch (error) { /* storage full */ }
     toast(`Saved ${name}`);
     toolbar?.refresh();
   } catch (error) {
@@ -251,6 +313,7 @@ async function openProjectBytes(bytes) {
     await prepareMedia(project);
     engine.sentSources.clear();
     store.replaceProject(project, 'Open project');
+    rememberRecent(project);
     toast(`Opened ${project.name}`);
     toolbar?.refresh();
   } catch (error) {
@@ -476,23 +539,77 @@ const app = {
     });
   },
   saveNewVersion() {
+    const list = readProjectVersions(store.project.name);
+    promptDialog('Save New Version', 'Version description', `Version ${list.length + 1}`, (description) => {
+      try {
+        const raw = localStorage.getItem('tune.snapshots.v1');
+        const all = raw ? JSON.parse(raw) : {};
+        const versions = Array.isArray(all[store.project.name]) ? all[store.project.name] : [];
+        const label = `Version ${versions.length + 1}`;
+        versions.unshift({
+          id: `ver-${Date.now().toString(36)}`,
+          name: label,
+          description: String(description || '').trim(),
+          at: Date.now(),
+          project: structuredClone(store.project),
+        });
+        all[store.project.name] = versions.slice(0, 20);
+        localStorage.setItem('tune.snapshots.v1', JSON.stringify(all));
+        toast(`Saved ${label}`);
+      } catch (error) {
+        toast('Could not save the version');
+      }
+    });
+  },
+  saveToNewFolder() {
+    toast('Saving project bundle to a new folder…');
+    saveProject();
+  },
+  revertSong() {
     try {
-      const raw = localStorage.getItem('tune.snapshots.v1');
-      const all = raw ? JSON.parse(raw) : {};
-      const list = Array.isArray(all[store.project.name]) ? all[store.project.name] : [];
-      list.unshift({
-        id: `ver-${Date.now().toString(36)}`,
-        name: `Version ${list.length + 1}`,
-        at: Date.now(),
-        project: structuredClone(store.project),
-      });
-      all[store.project.name] = list.slice(0, 20);
-      localStorage.setItem('tune.snapshots.v1', JSON.stringify(all));
-      toast(`Saved new version (${list.length}) — restore from Session → Snapshots`);
+      const raw = localStorage.getItem(LASTSAVE_KEY);
+      if (!raw) { toast('No saved version to revert to'); return; }
+      const project = JSON.parse(raw);
+      store.replaceProject(project, 'Revert to last save');
+      toast('Reverted to the last saved version');
     } catch (error) {
-      toast('Could not save the version');
+      toast('Could not revert');
     }
   },
+  restoreVersion() { return openRestoreVersionDialog(); },
+  newProject() {
+    promptDialog('New Project', 'Project name', 'Untitled Session', (value) => {
+      const name = String(value || '').trim() || 'Untitled Session';
+      engine.sentSources.clear();
+      store.replaceProject(createProject(name), 'New project');
+      toolbar?.refresh();
+      toast(`New project: ${name}`);
+    });
+  },
+  closeSong() {
+    writeAutosave(store);
+    engine.stop();
+    store.replaceProject(createProject('Untitled'), 'Close song');
+    toolbar?.refresh();
+    toast('Song closed — started a new empty song');
+  },
+  getRecentFiles() { return readRecentFiles(); },
+  async openRecentFile(index) {
+    const list = readRecentFiles();
+    const entry = list[index];
+    if (!entry || !entry.project) { toast('Recent file not found'); return; }
+    try {
+      const project = structuredClone(entry.project);
+      await prepareMedia(project);
+      engine.sentSources.clear();
+      store.replaceProject(project, `Recent · ${entry.name}`);
+      toolbar?.refresh();
+      toast(`Opened ${entry.name}`);
+    } catch (error) {
+      toast(`Could not open ${entry.name}`);
+    }
+  },
+  clearRecentFiles() { try { localStorage.removeItem(RECENT_KEY); } catch (error) { /* ignore */ } toast('Recent files cleared'); },
   saveAsTemplate() {
     promptDialog('Save as template', 'Template name', store.project.name, (value) => {
       const name = String(value || '').trim();

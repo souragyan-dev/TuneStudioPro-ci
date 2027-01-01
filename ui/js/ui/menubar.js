@@ -128,65 +128,35 @@ function buildMenus() {
   return [
     {
       id: 'tunestudio', label: 'Tune Studio',
-      items: (ctx) => [
-        ['About Tune Studio Pro', () => showAbout()],
-        '-',
-        ['Preferences…', (context) => context.app.openPreferences()],
-        '-',
-        ['Services', [
-          ['Open Project…', command('openProject')],
-          ['Save Project', command('save')],
-          ['Export Mixdown…', command('exportMix')],
-          ['Import Audio Files…', (context) => context.app.importAudio()],
-          ['Voice Command…', command('voice')],
-        ]],
-        '-',
-        ['Hide Tune Studio', (context) => context.app.hideWindow()],
-        ['Hide Others', (context) => context.app.hideOthers()],
-        ['Show All', (context) => context.app.showAll()],
-        '-',
-        ['Quit Tune Studio', (context) => context.app.quit()],
-      ],
-    },
-    {
-      id: 'file', label: 'File',
-      items: (ctx) => [
-        ['New Song…', command('newProject')],
-        ['New from Template', [
-          ...TEMPLATES.map((template) => [`From Template: ${template.name}`, () => {
-            promptDialog('New session from template', 'Session name', template.name, (name) => {
-              applyTemplate(ctx.store, template.id, String(name || template.name).trim() || template.name);
-              toast(`New session: ${template.name}`);
-            });
-          }]),
-        ]],
-        ['Open Song…', command('openProject')],
-        '-',
-        ['Save', command('save')],
-        ['Save As…', (context) => context.app.saveProjectAs()],
-        ['Save New Version', (context) => context.app.saveNewVersion()],
-        ['Save as Template…', (context) => context.app.saveAsTemplate()],
-        '-',
-        ['Import', [
-          ['Audio Files…', (context) => context.app.importAudio()],
-          ['Project Bundle (.tune.zip)…', command('openProject')],
-          ['Pro Tools Exchange (ZIP)…', (context) => context.app.openSession()],
-          ['AAF / OMF…', (context) => context.app.openSession()],
-          ['Video / Picture…', (context) => context.app.openVideo()],
-        ]],
-        ['Export', [
-          ['Export Mixdown…', command('exportMix')],
-          ['Export Stems…', command('exportStems')],
-          ['Export Selected Tracks as Stems…', command('exportSelectedStems')],
+      items: (ctx) => {
+        const recent = ctx.app.getRecentFiles ? ctx.app.getRecentFiles() : [];
+        const recentItems = recent.length
+          ? [
+            ...recent.map((entry, index) => [`${entry.name}  ·  ${new Date(entry.at).toLocaleDateString()}`, () => ctx.app.openRecentFile(index)]),
+            '-',
+            ['Clear Recent Files', () => { ctx.app.clearRecentFiles?.(); }],
+          ]
+          : [['No recent files', () => {}]];
+        return [
+          ['New Song', (context) => context.app.openSession(), 'mod+n'],
+          ['New Project', (context) => context.app.newProject(), 'mod+shift+n'],
+          ['Open…', (context) => context.app.openProject(), 'mod+o'],
+          ['Close', (context) => context.app.closeSong(), 'mod+w'],
+          ['Close All', (context) => context.app.closeSong()],
           '-',
-          ['Surround / Atmos (ADM-BWF)…', command('surround')],
-          ['Session & Delivery Bundle…', command('splitter')],
-          ['Cloud Review Link & Library…', command('cloud')],
-        ]],
-        '-',
-        ['Song Setup / Project Info…', (context) => context.app.openSongSetup()],
-        ['Project Manager…', command('projectManager')],
-      ],
+          ['Save', (context) => context.app.saveProject(), 'mod+s'],
+          ['Save New Version…', (context) => context.app.saveNewVersion(), 'mod+shift+alt+s'],
+          ['Restore Version…', (context) => context.app.restoreVersion()],
+          ['Save As…', (context) => context.app.saveProjectAs(), 'mod+shift+s'],
+          ['Save to New Folder…', (context) => context.app.saveToNewFolder()],
+          ['Save As Template…', (context) => context.app.saveAsTemplate()],
+          ['Revert', (context) => context.app.revertSong()],
+          '-',
+          ['Recent Files', recentItems],
+          '-',
+          ['Quit', (context) => context.app.quit(), 'mod+q'],
+        ];
+      },
     },
     {
       id: 'edit', label: 'Edit',
