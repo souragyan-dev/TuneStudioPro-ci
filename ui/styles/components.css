@@ -1936,6 +1936,13 @@ body.dm-body {
 .pref-info-label { color: var(--text-faint); }
 .pref-info-value { color: var(--text); text-align: right; }
 .pref-hint-block { margin-top: 4px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: #0d0f12; font-size: 10.5px; line-height: 1.6; color: var(--text-faint); }
+.pref-subtitle { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin: 2px 0; }
+.pref-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.pref-tab { background: #15191f; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+.pref-tab:hover { color: var(--text); }
+.pref-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); border-color: transparent; }
+.pref-device-list { display: flex; flex-direction: column; }
+[data-theme="light"] { filter: invert(0.88) hue-rotate(180deg); }
 
 /* ── Hide / Show overlay (Tune Studio app menu) ───────────────────────── */
 .app-hidden-overlay {

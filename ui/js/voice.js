@@ -472,8 +472,8 @@ const HELP_TOPICS = [
   },
   {
     keys: ['tuning', 'quarter tone', 'microtonal', 'کوک', 'ربع پرده', 'میکروتونال'],
-    en: 'Tuning: say "tuning quarter tone", "tuning shur", "tuning shur sori", "tuning homayun" or "reference 432" — or open Settings → Tuning… to edit the twelve pitch classes and note bends.',
-    fa: 'کوک: بگو «کوک ربع پرده»، «کوک شور»، «کوک شور سوری»، «کوک همایون» یا «رفرنس ۴۳۲» — یا از Settings → Tuning… دوازده نت و پیچ‌بند نت‌ها را ویرایش کن.',
+    en: 'Tuning: say "tuning quarter tone", "tuning shur", "tuning shur sori", "tuning homayun" or "reference 432" — or open Audio → Tuning & Microtonal… to edit the twelve pitch classes and note bends.',
+    fa: 'کوک: بگو «کوک ربع پرده»، «کوک شور»، «کوک شور سوری»، «کوک همایون» یا «رفرنس ۴۳۲» — یا از Audio → Tuning & Microtonal… دوازده نت و پیچ‌بند نت‌ها را ویرایش کن.',
   },
 ];
 
