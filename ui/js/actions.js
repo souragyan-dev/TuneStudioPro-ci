@@ -61,6 +61,26 @@ export function createFolderFromTracks(store, trackIds = null, folderName = null
   return folder;
 }
 
+/**
+ * Creates a new bus / FX / folder track and routes the given track into it
+ * (Studio One "Add Bus for Selected Track" / "Route to New Bus").
+ */
+export function addBusForTrack(store, trackId, kind = 'bus') {
+  const index = store.project.tracks.length;
+  const labels = { bus: 'Bus', fx: 'FX', group: 'Folder' };
+  const resolved = kind === 'folder' ? 'group' : kind;
+  const bus = createTrack(index, `${labels[resolved] || 'Bus'} ${index + 1}`);
+  bus.kind = resolved;
+  bus.icon = resolved === 'group' ? 'folder' : 'bus';
+  store.do(`Add ${labels[resolved] || 'bus'} and route track`, (draft) => {
+    draft.tracks.push(bus);
+    const track = draft.tracks.find((t) => t.id === trackId);
+    if (track) track.outputBus = bus.id;
+  });
+  store.selectTrack(bus.id);
+  return bus;
+}
+
 export function deleteTrack(store, trackId) {
   store.do('Delete track', (draft) => {
     draft.tracks = draft.tracks.filter((t) => t.id !== trackId);
@@ -444,7 +464,9 @@ export function setAutomationMode(store, trackId, param, mode) {
 export function addAutomationPoint(store, trackId, param, tick, value) {
   store.do('Add automation point', (draft) => {
     const track = draft.tracks.find((t) => t.id === trackId);
-    if (!track?.automation?.[param]) return;
+    if (!track) return;
+    track.automation = track.automation || {};
+    if (!track.automation[param]) track.automation[param] = { mode: 'read', points: [] };
     const lane = track.automation[param];
     lane.points.push({ tick: Math.max(0, Math.round(tick)), value });
     lane.points.sort((a, b) => a.tick - b.tick);

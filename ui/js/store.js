@@ -44,6 +44,17 @@ export function createProject(name = 'Untitled') {
     metadata: { title: '', artist: '', album: '', year: '', comment: '', isrc: '' },
     media: [],
     tracks: [],
+    io: {
+      inputs: [
+        { id: 'in1', name: 'Input 1' },
+        { id: 'in2', name: 'Input 2' },
+      ],
+      outputs: [
+        { id: 'out1', name: 'Main L/R' },
+        { id: 'out2', name: 'Phones' },
+      ],
+      masterOutput: 'out1',
+    },
     chords: [],
     analysis: null,
     transcriptions: {},
@@ -64,6 +75,7 @@ export function createTrack(index = 0, name = null) {
     pan: 0,
     inputGainDb: 0,
     phaseInvert: false,
+    input: 'in1',
     hpfHz: 0,
     mute: false,
     solo: false,
@@ -199,6 +211,7 @@ export class Store {
     };
     this.cpu = 0;
     this.dirty = false;
+    this.automationLane = null;
   }
 
   on(topic, fn) {

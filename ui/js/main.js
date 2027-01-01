@@ -15,6 +15,7 @@ import {
 } from './media.js';
 import { openAudioSettingsDialog, openSessionDialog, openInsertDialog } from './dialogs.js';
 import { openTuningDialog } from './ui/tuningdialog.js';
+import { openIOSetupDialog } from './ui/iosetupdialog.js';
 import { openProjectManagerDialog } from './ui/projectmanager.js';
 import { openSurroundDialog } from './ui/surrounddialog.js';
 import { openControllerDialog } from './ui/controllerdialog.js';
@@ -372,7 +373,34 @@ const app = {
   dropMediaOnTimeline(entry, x, y) { timeline?.handleMediaDrop(entry, x, y); },
   locateStart() { engine.seek(0); },
   zoom(direction) { timeline?.zoom(direction); },
+  zoomToFit() { timeline?.zoomToFit?.(); },
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
+  openIOSetup() { openIOSetupDialog({ store, engine }); },
+  showAutomation(param = 'volume', trackId = null) {
+    const track = store.findTrack(trackId || store.selection.trackId);
+    if (!track) { toast('Select a track first'); return; }
+    if (!track.automation?.[param]) {
+      actions.setAutomationMode(store, track.id, param, 'read');
+    }
+    store.automationLane = { trackId: track.id, param };
+    store.emit('automation');
+  },
+  toggleAutomation() {
+    const lane = store.automationLane;
+    if (lane && lane.trackId === store.selection.trackId) {
+      store.automationLane = null;
+      store.emit('automation');
+    } else {
+      app.showAutomation('volume', store.selection.trackId);
+    }
+  },
+  setAutomationMode(mode, trackId = null) {
+    const track = store.findTrack(trackId || store.selection.trackId);
+    if (!track) { toast('Select a track first'); return; }
+    const param = store.automationLane?.trackId === track.id ? store.automationLane.param : 'volume';
+    actions.setAutomationMode(store, track.id, param, mode);
+    toast(`Automation: ${mode}`);
+  },
   openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
   openTuning() { openTuningDialog({ store, engine }); },
   openShortcuts() { openShortcutsDialog({ store, engine, app }); },
@@ -589,7 +617,7 @@ async function main() {
   await buildDemoProject();
 
   toolbar = createToolbar({ store, engine, app });
-  createMenuBar({ store, app });
+  createMenuBar({ store, engine, app });
   timeline = createTimeline({ store, engine, app });
   if (window.innerWidth <= 860) timeline.editorEl.classList.add('collapsed');
   editorUI = createEditor({ store, engine, hostEl: timeline.editorEl });

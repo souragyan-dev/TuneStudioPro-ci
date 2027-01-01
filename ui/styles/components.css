@@ -1830,3 +1830,53 @@ body.dm-body {
 .dm-dot.connected { background: #6fd28c; box-shadow: 0 0 8px rgba(111, 210, 140, 0.7); animation: none; }
 @keyframes dm-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 .dm-mixer { flex: 1 1 auto; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+
+
+/* ── Nested menus (context menus, submenus) ───────────────────────────── */
+.menu-popup { position: fixed; z-index: 300; background: rgba(24, 27, 32, 0.98); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65); }
+.menu-item { display: flex; align-items: center; gap: 6px; width: 100%; background: transparent; border: none; color: var(--text-dim); font-size: 11.5px; text-align: left; padding: 5px 9px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.menu-item:hover, .menu-item:focus-visible { background: rgba(255, 255, 255, 0.07); color: var(--text); outline: none; }
+.menu-item.disabled { opacity: 0.45; }
+.menu-item.checked { color: var(--amber-hi); }
+.menu-check { width: 12px; font-size: 10px; color: var(--amber-hi); flex: none; }
+.menu-arrow { margin-left: auto; font-size: 9px; color: var(--text-faint); }
+.menu-sub-wrap { position: relative; }
+.menu-sub-wrap.open > .menu-item { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.popup-submenu { position: absolute; left: 100%; top: -6px; max-height: 72vh; overflow: auto; }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* ── Inline automation lane on the track ──────────────────────────────── */
+.auto-head { height: 64px; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: #12151a; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
+.auto-title { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; font-size: 9px; font-weight: 700; color: #1b1408; background: var(--amber); flex: none; }
+.auto-select { flex: 1; min-width: 0; height: 22px; font-size: 10.5px; padding: 0 4px; }
+.auto-mode { width: 58px; height: 22px; font-size: 10px; padding: 0 3px; }
+.auto-head .btn.sm { padding: 2px 5px; font-size: 9.5px; }
+.lane.auto-inline { height: 64px; background: #0d1014; border-bottom: 1px solid var(--line); overflow: hidden; }
+.auto-inline-inner { position: relative; height: 64px; cursor: crosshair; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px); background-size: 40px 100%; }
+.auto-inline-svg { position: absolute; inset: 0; display: block; pointer-events: none; overflow: visible; }
+.auto-inline-line { fill: none; stroke: var(--amber-hi); stroke-width: 1.6; stroke-linejoin: round; }
+.auto-inline-point { fill: #1b1408; stroke: var(--amber-hi); stroke-width: 1.6; pointer-events: all; cursor: ns-resize; }
+.auto-inline-point:hover { fill: var(--amber-hi); }
+.th-btn.auto.on { color: #1b1408; background: var(--amber); border-color: var(--amber-hi); }
+
+/* ── Audio I/O Setup dialog ───────────────────────────────────────────── */
+.io-panel { display: flex; flex-direction: column; gap: 8px; min-height: 300px; }
+.io-list { display: flex; flex-direction: column; gap: 4px; }
+.io-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--line-soft); border-radius: 6px; background: #111418; }
+.io-row .input { flex: 1; min-width: 0; height: 24px; font-size: 11px; }
+.io-index { width: 22px; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); }
+.io-meta { font-family: var(--mono); font-size: 9px; color: var(--text-faint); width: 62px; overflow: hidden; text-overflow: ellipsis; }
+.io-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); width: 92px; }
+.io-track-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.io-track-row { display: grid; grid-template-columns: minmax(70px, 1fr) 26px 120px 34px 150px; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 6px; }
+.io-track-row:hover { background: rgba(255, 255, 255, 0.035); }
+.io-track-name { font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.io-track-row .input { height: 22px; font-size: 10.5px; padding: 0 4px; }
+
+
+/* ── Mixer: I/O selectors, insert menu button, add-track strip ─────────── */
+.strip-io { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 3px; align-items: center; padding: 4px 5px 2px; width: 100%; }
+.strip-io-label { font-size: 8px; letter-spacing: 0.08em; color: var(--text-faint); }
+.strip-io-select { width: 100%; height: 19px; font-size: 9px; padding: 0 2px; background: #0f1216; border: 1px solid var(--line); border-radius: 3px; color: var(--text-dim); }
+.mixer-addtrack { align-self: flex-start; margin: 10px 8px; writing-mode: vertical-rl; height: 96px; letter-spacing: 0.05em; }
+.insert-slot.empty .insert-name { font-size: 9.5px; }

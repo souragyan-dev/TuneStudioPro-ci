@@ -9,8 +9,11 @@ import {
 import { mediaRegistry } from '../media.js';
 import { createTrackIcon, inferTrackIcon, shade, hexToRgba } from '../icons.js';
 import { openTrackStyleMenu } from './trackstyle.js';
+import { openTrackContextMenu } from '../contextmenus.js';
+import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
 import {
   addClipFromMedia, updateTrack, deleteTrack, splitAtPlayhead, deleteSelectedClips,
+  addAutomationPoint, clearAutomation, setAutomationMode,
 } from '../actions.js';
 import { openAddTrackMenu } from './addtrack.js';
 
@@ -111,6 +114,180 @@ export function createTimeline({ store, engine, app }) {
     return Math.max(end + bar * 6, bar * 16);
   }
 
+  // ── inline automation lane (on the track itself) ───────────────────────
+  function automationLanesFor(track) {
+    const lanes = [
+      { key: 'volume', label: 'Volume' },
+      { key: 'pan', label: 'Pan' },
+      { key: 'send:reverb', label: 'Reverb send' },
+    ];
+    for (const insert of track.inserts || []) {
+      for (const [param, label] of INSERT_PARAM_DEFS[insert.type] || []) {
+        lanes.push({ key: `ins:${insert.id}:${param}`, label: `${insert.name} · ${label}` });
+      }
+    }
+    return lanes;
+  }
+
+  function automationRange(track, param) {
+    if (param === 'volume') return { min: -60, max: 6, base: track.volumeDb ?? 0, format: (v) => `${fmtDb(v)} dB` };
+    if (param === 'pan') return { min: -1, max: 1, base: track.pan ?? 0, format: (v) => fmtPan(v) };
+    if (param === 'send:reverb') return { min: 0, max: 1, base: track.sends?.reverb ?? 0, format: (v) => `${Math.round(v * 100)}%` };
+    if (param.startsWith('ins:')) {
+      const rest = param.slice(4);
+      const split = rest.lastIndexOf(':');
+      const insertId = rest.slice(0, split);
+      const name = rest.slice(split + 1);
+      const insert = track.inserts?.find((i) => i.id === insertId);
+      const def = (INSERT_PARAM_DEFS[insert?.type] || []).find(([p]) => p === name);
+      if (def) return { min: def[2], max: def[3], base: insert.params?.[name] ?? def[4], format: def[5] };
+    }
+    return { min: 0, max: 1, base: 0, format: (v) => String(Math.round(v * 100) / 100) };
+  }
+
+  function renderAutomationHeader(track) {
+    const currentParam = store.automationLane ? store.automationLane.param : 'volume';
+    const lanes = automationLanesFor(track);
+    if (!lanes.some((l) => l.key === currentParam)) lanes.push({ key: currentParam, label: currentParam });
+    const laneSelect = el('select', {
+      class: 'input auto-select', title: 'Automation parameter',
+      onchange: (e) => {
+        const param = e.target.value;
+        if (!track.automation?.[param]) setAutomationMode(store, track.id, param, 'read');
+        store.automationLane = { trackId: track.id, param };
+        store.emit('automation');
+      },
+    });
+    for (const lane of lanes) {
+      const option = el('option', { value: lane.key }, lane.label);
+      if (lane.key === currentParam) option.selected = true;
+      laneSelect.append(option);
+    }
+    const modes = [['read', 'Read'], ['touch', 'Touch'], ['latch', 'Latch'], ['write', 'Write'], ['off', 'Off']];
+    const modeSelect = el('select', {
+      class: 'input auto-mode', title: 'Automation mode',
+      onchange: (e) => setAutomationMode(store, track.id, currentParam, e.target.value),
+    });
+    for (const [value, label] of modes) {
+      const option = el('option', { value }, label);
+      if ((track.automation?.[currentParam]?.mode || 'read') === value) option.selected = true;
+      modeSelect.append(option);
+    }
+    return el('div', { class: 'auto-head' },
+      el('span', { class: 'auto-title' }, 'A'),
+      laneSelect,
+      modeSelect,
+      el('button', {
+        class: 'btn sm ghost', title: 'Clear points in this lane',
+        onclick: () => clearAutomation(store, track.id, currentParam),
+      }, 'Clear'),
+      el('button', {
+        class: 'btn sm ghost', title: 'Close automation lane',
+        onclick: () => { store.automationLane = null; store.emit('automation'); },
+      }, '✕'),
+    );
+  }
+
+  function renderAutomationLane(track, laneWidth) {
+    const param = store.automationLane?.param || 'volume';
+    const range = automationRange(track, param);
+    const existing = track.automation?.[param]?.points || [];
+    const height = 64;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    let points = existing.map((p) => ({ tick: p.tick, value: Math.max(range.min, Math.min(range.max, p.value)) }));
+    const inner = el('div', { class: 'auto-inline-inner', style: { width: `${laneWidth}px`, height: `${height}px` } });
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'auto-inline-svg');
+    svg.setAttribute('width', String(laneWidth));
+    svg.setAttribute('height', String(height));
+    const line = document.createElementNS(svgNS, 'polyline');
+    line.setAttribute('class', 'auto-inline-line');
+    svg.append(line);
+    inner.append(svg);
+    const yFor = (value) => height - 4 - ((value - range.min) / Math.max(1e-6, range.max - range.min)) * (height - 8);
+    const valueFor = (y) => range.min + (1 - Math.max(0, Math.min(height, y)) / height) * (range.max - range.min);
+    const handles = [];
+    const updateLine = () => {
+      const sorted = points.slice().sort((a, b) => a.tick - b.tick);
+      line.setAttribute('points', sorted.length
+        ? sorted.map((p) => `${p.tick * pxPerTick},${yFor(p.value)}`).join(' ')
+        : `${0},${yFor(range.base)} ${laneWidth},${yFor(range.base)}`);
+    };
+    const redrawLocal = () => {
+      updateLine();
+      for (const handle of handles) handle.remove();
+      handles.length = 0;
+      const sorted = points.slice().sort((a, b) => a.tick - b.tick);
+      sorted.forEach((point) => {
+        const circle = document.createElementNS(svgNS, 'circle');
+        circle.setAttribute('class', 'auto-inline-point');
+        circle.setAttribute('cx', String(point.tick * pxPerTick));
+        circle.setAttribute('cy', String(yFor(point.value)));
+        circle.setAttribute('r', '5');
+        circle.addEventListener('pointerdown', (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          const startIndex = points.indexOf(point);
+          const rect = inner.getBoundingClientRect();
+          try { circle.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+          const onMove = (move) => {
+            const tick = store.snapTick(Math.max(0, (move.clientX - rect.left) / pxPerTick));
+            const value = Math.max(range.min, Math.min(range.max, valueFor(move.clientY - rect.top)));
+            points[startIndex] = { tick, value };
+            circle.setAttribute('cx', String(tick * pxPerTick));
+            circle.setAttribute('cy', String(yFor(value)));
+            updateLine();
+          };
+          const onUp = () => {
+            circle.removeEventListener('pointermove', onMove);
+            circle.removeEventListener('pointerup', onUp);
+            const committed = points.slice().sort((a, b) => a.tick - b.tick);
+            store.do('Edit automation', (draft) => {
+              const t = draft.tracks.find((x) => x.id === track.id);
+              if (!t) return;
+              t.automation = t.automation || {};
+              if (!t.automation[param]) t.automation[param] = { mode: 'read', points: [] };
+              t.automation[param].points = committed;
+              if (t.automation[param].mode === 'off') t.automation[param].mode = 'read';
+            });
+          };
+          circle.addEventListener('pointermove', onMove);
+          circle.addEventListener('pointerup', onUp);
+        });
+        circle.addEventListener('dblclick', (event) => {
+          event.stopPropagation();
+          const sortedPoints = points.slice().sort((a, b) => a.tick - b.tick);
+          const removeIndex = sortedPoints.indexOf(point);
+          points.splice(removeIndex, 1);
+          store.do('Remove automation point', (draft) => {
+            const t = draft.tracks.find((x) => x.id === track.id);
+            const lane = t?.automation?.[param];
+            if (!lane) return;
+            lane.points = points.slice().sort((a, b) => a.tick - b.tick);
+          });
+        });
+        svg.append(circle);
+        handles.push(circle);
+      });
+    };
+    inner.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('.auto-inline-point')) return;
+      const rect = inner.getBoundingClientRect();
+      const tick = store.snapTick(Math.max(0, (event.clientX - rect.left) / pxPerTick));
+      const value = Math.max(range.min, Math.min(range.max, valueFor(event.clientY - rect.top)));
+      addAutomationPoint(store, track.id, param, tick, value);
+      points.push({ tick, value });
+      redrawLocal();
+      event.stopPropagation();
+    });
+    redrawLocal();
+    const lane = el('div', {
+      class: 'lane auto-inline', dataset: { trackId: track.id, automation: param },
+      title: 'Automation lane — click to add a point, drag points, double-click to remove',
+    }, inner);
+    return lane;
+  }
+
   // ── rendering ──────────────────────────────────────────────────────────
   function renderHeaders(project) {
     headersInner.replaceChildren();
@@ -120,6 +297,7 @@ export function createTimeline({ store, engine, app }) {
         ['M', 'mute', track.mute, () => updateTrack(store, track.id, { mute: !track.mute }, track.mute ? 'Unmute' : 'Mute')],
         ['S', 'solo', track.solo, () => updateTrack(store, track.id, { solo: !track.solo }, track.solo ? 'Unsolo' : 'Solo')],
         ['●', 'rec', track.armed, () => updateTrack(store, track.id, { armed: !track.armed }, 'Arm track')],
+        ['A', 'auto', store.automationLane?.trackId === track.id, () => app.toggleAutomation?.()],
       ];
       const colorBtn = el('button', {
         class: 'th-color', title: 'Track color — click to choose', style: { background: track.color },
@@ -139,6 +317,11 @@ export function createTimeline({ store, engine, app }) {
         dataset: { trackId: track.id },
         style: { '--track-tint': hexToRgba(track.color, 0.09), '--track-tint-strong': hexToRgba(track.color, 0.2) },
         onclick: (event) => store.selectTrack(track.id, event.metaKey || event.ctrlKey || event.shiftKey),
+        oncontextmenu: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openTrackContextMenu({ store, app, trackId: track.id, x: event.clientX, y: event.clientY });
+        },
       },
       colorBtn,
       el('div', { class: 'th-top' },
@@ -159,11 +342,12 @@ export function createTimeline({ store, engine, app }) {
       el('div', { class: 'th-btns' },
         thumbs.map(([label, kind, on, fn]) => el('button', {
           class: `th-btn ${kind}${on ? ' on' : ''}`,
-          title: kind === 'mute' ? 'Mute' : kind === 'solo' ? 'Solo' : 'Arm for recording',
+          title: kind === 'mute' ? 'Mute' : kind === 'solo' ? 'Solo' : kind === 'auto' ? 'Automation lane on this track' : 'Arm for recording',
           onclick: (e) => { e.stopPropagation(); fn(); },
         }, label)),
       ));
       headersInner.append(head);
+      if (store.automationLane?.trackId === track.id) headersInner.append(renderAutomationHeader(track));
     });
 
     const addTrackBtn = el('button', { class: 'btn sm add-track-btn', style: { width: '100%' }, title: 'Add a track — audio, instrument, folder bus, bus, FX or VCA' }, '+ Add track');
@@ -276,6 +460,9 @@ export function createTimeline({ store, engine, app }) {
       }
       for (const clip of track.clips) lane.append(renderClip(track, clip, project));
       lanesHolder.append(lane);
+      if (store.automationLane?.trackId === track.id) {
+        lanesHolder.append(renderAutomationLane(track, totalTicks * pxPerTick));
+      }
     }
 
     if (playheadEl) playheadEl.remove();
@@ -472,6 +659,13 @@ export function createTimeline({ store, engine, app }) {
   store.on('project', rerender);
   store.on('selection', updateSelection);
   store.on('view', () => rerender());
+  store.on('automation', () => rerender());
+  lanesHolder.addEventListener('contextmenu', (event) => {
+    const lane = event.target.closest('.lane');
+    if (!lane) return;
+    event.preventDefault();
+    openTrackContextMenu({ store, app, trackId: lane.dataset.trackId, x: event.clientX, y: event.clientY });
+  });
 
   function handleMediaDrop(entry, clientX, clientY) {
     const rect = lanesScroll.getBoundingClientRect();
@@ -499,6 +693,13 @@ export function createTimeline({ store, engine, app }) {
     editorEl,
     zoom(direction) {
       store.pxPerBeat = clamp(store.pxPerBeat * (direction > 0 ? 1.15 : 1 / 1.15), 6, 200);
+      rerender();
+    },
+    zoomToFit() {
+      const project = store.project;
+      const end = Math.max(projectEndTicks(project), barTicks(project) * 4);
+      const width = Math.max(240, (lanesScroll.clientWidth || window.innerWidth - 340) - 24);
+      store.pxPerBeat = clamp(width / Math.max(1, end / TICKS_PER_QUARTER), 4, 200);
       rerender();
     },
   };

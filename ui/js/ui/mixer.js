@@ -6,6 +6,8 @@ import * as actions from '../actions.js';
 import { TICKS_PER_QUARTER } from '../store.js';
 import { createTrackIcon, inferTrackIcon, hexToRgba, shade } from '../icons.js';
 import { openTrackStyleMenu } from './trackstyle.js';
+import { openTrackContextMenu, pluginInsertItems } from '../contextmenus.js';
+import { openPopupMenu } from './popupmenu.js';
 import { getPref } from '../prefs.js';
 
 export function createMixerUI({ store, engine, app, ops = null }) {
@@ -94,6 +96,36 @@ export function createMixerUI({ store, engine, app, ops = null }) {
       class: 'insert-slot empty', title: 'Insert Tune Comp',
       onclick: () => { api.selectTrack(track.id); api.addInsert(track.id, 'comp'); },
     }, '＋ Comp');
+    const addFx = el('div', {
+      class: 'insert-slot empty', title: 'Insert any Tune plugin (Analog / Digital)',
+      onclick: (event) => {
+        event.stopPropagation();
+        openPopupMenu({ items: pluginInsertItems(store, track.id, (id, type) => api.addInsert(id, type)), anchor: addFx, minWidth: 230 });
+      },
+    }, '＋ FX ▾');
+
+    // Studio One style I/O selectors on the channel strip
+    const io = store.project.io || { inputs: [], outputs: [] };
+    const buses = store.project.tracks.filter((t) => t.id !== track.id && (t.kind === 'bus' || t.kind === 'fx' || t.kind === 'group'));
+    const inputSelect = el('select', {
+      class: 'strip-io-select', title: 'Track input channel',
+      onchange: (e) => api.updateTrack(track.id, { input: e.target.value }, 'Track input'),
+    });
+    for (const input of io.inputs || []) {
+      const option = el('option', { value: input.id }, input.name);
+      if ((track.input || io.inputs?.[0]?.id) === input.id) option.selected = true;
+      inputSelect.append(option);
+    }
+    const outputSelect = el('select', {
+      class: 'strip-io-select', title: 'Track output bus',
+      onchange: (e) => api.updateTrack(track.id, { outputBus: e.target.value || null }, 'Track output'),
+    });
+    outputSelect.append(el('option', { value: '' }, 'Master'));
+    for (const bus of buses) {
+      const option = el('option', { value: bus.id }, bus.kind === 'fx' ? `FX·${bus.name}` : bus.kind === 'group' ? `Fld·${bus.name}` : `Bus·${bus.name}`);
+      if (track.outputBus === bus.id) option.selected = true;
+      outputSelect.append(option);
+    }
 
     const sendKnob = makeKnob({
       value: track.sends?.reverb ?? 0, min: 0, max: 1, defaultValue: 0, small: true,
@@ -137,6 +169,9 @@ export function createMixerUI({ store, engine, app, ops = null }) {
       style: { '--strip-color': track.color, '--strip-tint': hexToRgba(track.color, 0.26) },
     },
     band,
+    el('div', { class: 'strip-io' },
+      el('span', { class: 'strip-io-label' }, 'IN'), inputSelect,
+      el('span', { class: 'strip-io-label' }, 'OUT'), outputSelect),
     el('div', { class: 'strip-input' },
       el('div', { class: 'input-knob' }, inGainKnob.root, el('span', { class: 'input-label' }, 'GAIN')),
       el('div', { class: 'input-knob' }, hpfKnob.root, el('span', { class: 'input-label' }, 'HPF')),
@@ -151,7 +186,7 @@ export function createMixerUI({ store, engine, app, ops = null }) {
         el('span', { class: 'console-knob-label' }, 'SND'),
         el('span', { class: 'console-knob-value' }, `${Math.round((track.sends?.reverb ?? 0) * 100)}%`)),
     ),
-    el('div', { class: 'strip-inserts' }, ...inserts, addInsert, addComp),
+    el('div', { class: 'strip-inserts' }, ...inserts, addInsert, addComp, addFx),
     el('div', { class: 'strip-body' },
       el('div', { class: 'strip-fader' }, fader.root, el('div', { class: 'fader-scale' })),
       el('div', { class: 'meter-bezel' }, meter.canvas)),
@@ -171,6 +206,11 @@ export function createMixerUI({ store, engine, app, ops = null }) {
     ),
     dbLabel);
 
+    strip.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openTrackContextMenu({ store, app, trackId: track.id, x: event.clientX, y: event.clientY });
+    });
     return { trackId: track.id, meter, strip };
   }
 
@@ -240,6 +280,24 @@ export function createMixerUI({ store, engine, app, ops = null }) {
       strips.push(built);
       mixer.append(built.strip);
     });
+    const addTrackBtn = el('button', {
+      class: 'btn sm mixer-addtrack', title: 'Add a track (audio, instrument, bus, FX, folder, VCA)',
+      onclick: (event) => {
+        event.stopPropagation();
+        openPopupMenu({
+          anchor: addTrackBtn, minWidth: 220,
+          items: [
+            ['Add Audio Track', () => actions.addTrack(store)],
+            ['Add Instrument Track', () => actions.addInstrumentTrack(store)],
+            ['Add Folder Bus', () => actions.addTrack(store, null, 'group')],
+            ['Add Bus', () => actions.addTrack(store, null, 'bus')],
+            ['Add FX Track', () => actions.addTrack(store, null, 'fx')],
+            ['Add VCA Group', () => actions.addTrack(store, null, 'vca')],
+          ],
+        });
+      },
+    }, '＋ Track');
+    mixer.append(addTrackBtn);
     master = buildMaster(project);
     mixer.append(master.node);
     root.append(mixer);

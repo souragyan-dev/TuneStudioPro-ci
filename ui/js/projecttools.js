@@ -295,9 +295,36 @@ export function mediaReport(store) {
 const SHORTCUT_KEY = 'tune.shortcuts.v1';
 
 export const DEFAULT_SHORTCUTS = {
-  play: 'Space', record: 'r', loop: 'l', split: 's', duplicate: 'd', delete: 'Delete',
-  mute: 'm', save: 'mod+s', undo: 'mod+z', redo: 'mod+shift+z', voice: 'mod+k', mix: 'F3',
-  zoomIn: '+', zoomOut: '-', start: 'Home', shortcuts: 'mod+alt+k', folderBus: 'mod+alt+f',
+  // Transport
+  play: 'Space', stop: '.', record: 'r', loop: 'l', loopBar: 'p', start: 'Home', startComma: ',',
+  toggleCountIn: 'shift+c', togglePunch: 'mod+alt+c', markerAdd: 'b', markerNext: 'mod+alt+Right', markerPrev: 'mod+alt+Left',
+  // Edit
+  undo: 'mod+z', redo: 'mod+shift+z', history: 'mod+alt+h', selectAllClips: 'mod+a', deselectAll: 'mod+shift+a',
+  copyClips: 'mod+c', cutClips: 'mod+x', pasteClips: 'mod+v', duplicate: 'd', delete: 'Delete', split: 's',
+  crossfade: 'x', quantizeNotes: 'q', nudgeLeft: 'alt+Left', nudgeRight: 'alt+Right',
+  pitchUp: 'shift+Up', pitchDown: 'shift+Down', pitchOctaveUp: 'mod+shift+Up', pitchOctaveDown: 'mod+shift+Down',
+  clipNormalize: 'mod+shift+n', clipDeclick: 'mod+alt+d', clipTrim: 'mod+alt+r', fadeIn: 'shift+i', fadeOut: 'shift+o',
+  toggleLanes: 'k', toggleSnap: 'n',
+  // Tracks
+  addAudioTrack: 't', addInstrumentTrack: 'shift+t', addFolderBus: 'mod+alt+g', addBus: 'mod+alt+b', addFxTrack: 'mod+alt+e',
+  addVca: 'mod+alt+v', folderBus: 'mod+alt+f', toggleArm: 'shift+r', deleteTrack: 'mod+shift+Backspace',
+  moveTrackUp: 'mod+shift+alt+Up', moveTrackDown: 'mod+shift+alt+Down', renameTrack: 'shift+F2', duplicateTrack: 'mod+shift+d',
+  selectTrackAbove: 'alt+Up', selectTrackBelow: 'alt+Down',
+  // Mix & inserts
+  mute: 'm', solo: 'shift+s', clearSolo: 'mod+alt+s', muteAll: 'mod+alt+m', unmuteAll: 'mod+shift+alt+m',
+  sendReverbUp: 'mod+]', sendReverbDown: 'mod+[', sendReverbOff: 'mod+alt+0', toggleSendPre: 'mod+alt+p', toggleAllInserts: 'mod+shift+i',
+  'insert:eq': 'mod+shift+e', 'insert:comp': 'mod+shift+c', 'insert:deesser': 'mod+shift+x', 'insert:gate': 'mod+shift+g',
+  'insert:delay': 'mod+shift+l', 'insert:tapedelay': 'mod+shift+t', 'insert:plate': 'mod+shift+r', 'insert:chroma': 'mod+shift+b',
+  'insert:compo': 'mod+alt+o', 'insert:compf': 'mod+alt+y', 'insert:eqa': 'mod+alt+u',
+  // Automation
+  toggleAutomation: 'a', automationVolume: 'shift+a', automationPan: 'mod+shift+alt+a', automationSend: 'mod+shift+alt+s',
+  automationRead: 'mod+alt+1', automationTouch: 'mod+alt+2', automationLatch: 'mod+alt+3', automationWrite: 'mod+alt+4', automationOff: 'mod+alt+5',
+  // View & zoom
+  viewArrange: 'F1', toggleEditor: 'F2', mix: 'F3', toggleInspector: 'F4', toggleBrowser: 'F5', viewRouting: 'F6', viewMaster: 'F7', viewAnalysis: 'F8',
+  viewMix: 'shift+F3', zoomIn: '+', zoomOut: '-', zoomFit: 'mod+shift+f', secondScreen: 'mod+alt+w',
+  // File & setup
+  save: 'mod+s', openProject: 'mod+o', newProject: 'mod+n', exportMix: 'mod+e', projectManager: 'mod+alt+shift+p',
+  audioSettings: 'mod+,', ioSettings: 'mod+alt+i', tuning: 'mod+alt+t', voice: 'mod+k', shortcuts: 'mod+alt+k',
 };
 
 export function loadShortcuts() {
