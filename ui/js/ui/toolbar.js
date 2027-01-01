@@ -35,7 +35,7 @@ export function createToolbar({ store, engine, app }) {
   const btnStop = el('button', { class: 'tb-btn', title: 'Stop', onclick: () => app.stop() }, icon('stop'));
   const btnRec = el('button', { class: 'tb-btn rec', title: 'Record (R)', onclick: () => app.toggleRecord() }, icon('record'));
   const btnLoop = el('button', { class: 'tb-btn sm loop', title: 'Loop (L)', onclick: () => setLoop(store, { enabled: !store.project.loop.enabled }) }, icon('loop'));
-  const btnVoice = el('button', { class: 'tb-btn sm', title: 'Voice & command palette (Ctrl+Cmd+K)', onclick: () => app.openVoice() }, icon('mic'));
+  const btnVoice = el('button', { class: 'tb-btn sm', title: 'Voice & command palette (Ctrl/Cmd+K)', onclick: () => app.openVoice() }, icon('mic'));
 
   const posMainCap = el('div', { class: 'cap' }, 'BAR');
   const posMainVal = el('div', { class: 'val' }, '001.1.00');

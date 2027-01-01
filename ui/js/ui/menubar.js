@@ -110,7 +110,7 @@ const MENUS = [
   {
     id: 'help', label: 'Help',
     items: [
-      ['Voice commands (Ctrl+Cmd+K)', (ctx) => ctx.app.openVoice()],
+      ['Voice commands (Ctrl/Cmd+K)', (ctx) => ctx.app.openVoice()],
       ['About Tune Studio Pro', () => showAbout()],
     ],
   },
