@@ -40,6 +40,8 @@ import { createVideoPanel } from './post.js';
 import { createMasteringView } from './ui/mastering.js';
 import { createAnalysisView } from './ui/analysisview.js';
 import { createRoutingView } from './ui/routing.js';
+import { createSessionBridge } from './sessionbridge.js';
+import { createMultiWindow } from './multiwindow.js';
 import * as actions from './actions.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,6 +74,8 @@ let masteringUI = null;
 let analysisUI = null;
 let routingUI = null;
 let voiceUI = null;
+let sessionBridge = null;
+let multiWindow = null;
 
 // ── panels and view ──────────────────────────────────────────────────────
 function applyPanels() {
@@ -379,6 +383,11 @@ const app = {
   openMidiTools() { openMidiToolsDialog({ store, engine }); },
   openVocalTools() { openVocalToolsDialog({ store }); },
   openVoice() { voiceUI?.open(); },
+  toggleMixerWindow() { return multiWindow?.toggle() ?? false; },
+  openMixerWindow() { return multiWindow?.open() ?? false; },
+  closeMixerWindow() { multiWindow?.close(); },
+  isMixerWindowOpen() { return !!multiWindow?.isOpen; },
+  isSecondScreenEnabled() { return !!multiWindow?.enabled; },
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
   voiceCommand(text) { return voiceUI ? voiceUI.submit(text) : null; },
@@ -594,8 +603,11 @@ async function main() {
   installNoteCapture();
   voiceUI = createVoiceUI({ store, engine, app });
   videoPanel = createVideoPanel({ store, engine });
+  sessionBridge = createSessionBridge({ store, engine, app });
+  multiWindow = createMultiWindow({ store, engine, app, bridge: hostBridge });
   buildStatusBar();
   setView('arrange');
+  multiWindow.startAuto();
 
   store.on('transport', () => toolbar?.refreshTransport());
 
@@ -616,7 +628,7 @@ async function main() {
   window.addEventListener('beforeunload', () => { writeAutosave(store); });
 
   // Handy for debugging from the browser console (and for automated smoke tests).
-  window.tune = { store, engine, app, voice: voiceUI };
+  window.tune = { store, engine, app, voice: voiceUI, get multiWindow() { return multiWindow; }, get sessionBridge() { return sessionBridge; } };
   store.on('open-surround', () => openSurroundDialog({ store }));
   store.on('open-controllers', () => openControllerDialog({ store, app }));
   store.on('open-cloud', () => openCloudDialog({ store }));
@@ -661,7 +673,13 @@ async function main() {
   initMidiInput();
 }
 
-main().catch((error) => {
-  console.error(error);
-  toast(`Startup error: ${error.message}`);
-});
+if (new URLSearchParams(window.location.search).has('mixer')) {
+  import('./detachedmixer.js')
+    .then((module) => module.startDetachedMixer())
+    .catch((error) => { console.error(error); document.body.textContent = `Mixer window error: ${error.message}`; });
+} else {
+  main().catch((error) => {
+    console.error(error);
+    toast(`Startup error: ${error.message}`);
+  });
+}

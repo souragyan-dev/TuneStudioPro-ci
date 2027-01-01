@@ -184,6 +184,9 @@ Value slotToJson (const PluginSlot& slot)
         .set ("param1", Value::number (slot.param1))
         .set ("param2", Value::number (slot.param2))
         .set ("param3", Value::number (slot.param3));
+    if (slot.sidechainOverride)
+        result.set ("sidechainId", Value::string (slot.sidechainId))
+              .set ("sidechainOverride", Value::boolean (true));
     if (! slot.automation.empty())
     {
         auto automation = Value::object();
@@ -211,6 +214,8 @@ PluginSlot slotFromJson (const Value& v)
     slot.param1 = readDouble (v, "param1", 0.0);
     slot.param2 = readDouble (v, "param2", 0.0);
     slot.param3 = readDouble (v, "param3", 0.0);
+    slot.sidechainOverride = readBool (v, "sidechainOverride", false);
+    slot.sidechainId = readString (v, "sidechainId");
     if (const auto* params = v.find ("params"); params != nullptr && params->isObject())
     {
         // The web UI stores named parameters; map them onto the three slot params.

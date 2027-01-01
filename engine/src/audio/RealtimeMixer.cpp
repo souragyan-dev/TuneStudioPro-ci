@@ -640,6 +640,10 @@ void RealtimeMixer::setProject (const Project& project)
             }
             insert.p3 = slot.param3;
             insert.bypassed = slot.bypassed;
+            insert.sidechainOverride = slot.sidechainOverride;
+            insert.sidechainId = slot.sidechainId;
+            insert.sidechainTrack = -1;
+            insert.scEnv = 1.0;
             for (const auto& entry : slot.automation)
             {
                 if (entry.second.mode == "off" || entry.second.points.empty())
@@ -688,6 +692,22 @@ void RealtimeMixer::setProject (const Project& project)
             for (size_t j = 0; j < tracks.size(); ++j)
                 if (tracks[j].id == track.sidechainId && j != i)
                     track.sidechainIndex = static_cast<int> (j);
+        }
+    }
+
+    // per-insert sidechain: an explicit sidechain overrides the track source
+    for (size_t i = 0; i < tracks.size(); ++i)
+    {
+        for (auto& insert : tracks[i].inserts)
+        {
+            insert.sidechainTrack = -1;
+            const std::string sourceId = insert.sidechainOverride ? insert.sidechainId : tracks[i].sidechainId;
+            if (! sourceId.empty() && sourceId != tracks[i].id)
+            {
+                for (size_t j = 0; j < tracks.size(); ++j)
+                    if (tracks[j].id == sourceId && j != i)
+                        insert.sidechainTrack = static_cast<int> (j);
+            }
         }
     }
 
@@ -859,6 +879,9 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             else if (lane.index == 2) insert.p2 = value;
             else if (lane.index == 3) insert.p3 = value;
         }
+        double scPeak = -1.0;
+        if (insert.sidechainTrack >= 0 && static_cast<size_t> (insert.sidechainTrack) < tracks.size())
+            scPeak = tracks[static_cast<size_t> (insert.sidechainTrack)].lastPeak;
 
         if (insert.type == 0)
         {
@@ -891,7 +914,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double releaseCoeff = 1.0 - std::exp (-1.0 / (0.12 * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double over = db - threshold;
                 double targetDb;
@@ -940,7 +963,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 double target = 0.0;
                 if (db >= threshold)
@@ -1121,7 +1144,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double dryL = left[i], dryR = right[i];
                 const double hiL = biquadProcess (insert.z1[0][0], insert.z2[0][0], b, a, dryL);
                 const double hiR = biquadProcess (insert.z1[0][1], insert.z2[0][1], b, a, dryR);
-                const double peak = std::max (std::fabs (hiL), std::fabs (hiR));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (hiL), std::fabs (hiR));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double over = db - threshold;
                 const double targetDb = over > 0.0 ? -std::min (rangeDb, over) : 0.0;
@@ -1144,7 +1167,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double slowRelease = 1.0 - std::exp (-1.0 / (0.18 * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 insert.fastEnv += (peak - insert.fastEnv) * (peak > insert.fastEnv ? fastAttack : fastRelease);
                 insert.slowEnv += (peak - insert.slowEnv) * (peak > insert.slowEnv ? slowAttack : slowRelease);
                 const double denom = std::max (insert.slowEnv, 1e-6);
@@ -1164,7 +1187,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double releaseCoeff = 1.0 - std::exp (-1.0 / ((releaseMs / 1000.0) * sampleRate));
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double under = threshold - db;
                 const double targetDb = under > 0.0 ? -under * (ratio - 1.0) : 0.0;
@@ -1201,7 +1224,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 double outL = 0.0, outR = 0.0;
                 for (int b = 0; b < 3; ++b)
                 {
-                    const double pk = std::max (std::fabs (bandL[b]), std::fabs (bandR[b]));
+                    const double pk = scPeak >= 0.0 ? scPeak : std::max (std::fabs (bandL[b]), std::fabs (bandR[b]));
                     const double db = pk > 1e-7 ? 20.0 * std::log10 (pk) : -140.0;
                     const double over = db - threshold;
                     const double target = over > 0.0 ? over * slope : 0.0;
@@ -1384,7 +1407,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double dryL = left[i], dryR = right[i];
                 const double bl = biquadProcess (insert.z1[0][0], insert.z2[0][0], bpB, bpA, dryL);
                 const double br = biquadProcess (insert.z1[0][1], insert.z2[0][1], bpB, bpA, dryR);
-                const double pk = std::max (std::fabs (bl), std::fabs (br));
+                const double pk = scPeak >= 0.0 ? scPeak : std::max (std::fabs (bl), std::fabs (br));
                 const double db = pk > 1e-7 ? 20.0 * std::log10 (pk) : -140.0;
                 const double over = db - threshold;
                 const double targetDb = over > 0.0 ? -std::min (rangeDb, over) : 0.0;
@@ -1505,7 +1528,7 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
             const double satK = isFet ? 1.6 : 1.1;
             for (int i = 0; i < numFrames; ++i)
             {
-                const double peak = track.sidechainKey >= 0.0 ? track.sidechainKey : std::max (std::fabs (left[i]), std::fabs (right[i]));
+                const double peak = scPeak >= 0.0 ? scPeak : std::max (std::fabs (left[i]), std::fabs (right[i]));
                 const double db = peak > 1e-7 ? 20.0 * std::log10 (peak) : -140.0;
                 const double over = db - threshold;
                 double targetDb;
@@ -1767,6 +1790,21 @@ void RealtimeMixer::processInserts (Track& track, double* left, double* right, i
                 const double wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
                 left[i] = dryL * (1.0 - mix) + wetL * mix;
                 right[i] = dryR * (1.0 - mix) + wetR * mix;
+            }
+        }
+        // Sidechain on every plugin: dynamics use the key as their detector;
+        // all remaining effects duck smoothly to the sidechain signal.
+        const bool detectorType = insert.type == 1 || insert.type == 3 || insert.type == 10 || insert.type == 11
+            || insert.type == 12 || insert.type == 13 || insert.type == 17 || insert.type == 20 || insert.type == 21;
+        if (scPeak >= 0.0 && ! detectorType)
+        {
+            const double target = 1.0 / (1.0 + 2.5 * scPeak);
+            const double coeff = target < insert.scEnv ? 0.45 : 0.08;
+            insert.scEnv += (target - insert.scEnv) * coeff;
+            for (int i = 0; i < numFrames; ++i)
+            {
+                left[i] *= insert.scEnv;
+                right[i] *= insert.scEnv;
             }
         }
     }

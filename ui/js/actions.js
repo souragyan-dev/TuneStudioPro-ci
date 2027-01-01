@@ -385,6 +385,15 @@ export function toggleInsertBypass(store, trackId, insertId) {
   });
 }
 
+/** Routes a sidechain source track into one insert (null = no sidechain for it). */
+export function setInsertSidechain(store, trackId, insertId, sourceId) {
+  store.do('Insert sidechain', (draft) => {
+    const track = draft.tracks.find((t) => t.id === trackId);
+    const insert = track?.inserts.find((i) => i.id === insertId);
+    if (insert) insert.sidechainId = sourceId || null;
+  });
+}
+
 export function setInsertParam(store, trackId, insertId, param, value, label = 'Edit insert') {
   store.do(label, (draft) => {
     const track = draft.tracks.find((t) => t.id === trackId);

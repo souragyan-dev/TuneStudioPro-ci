@@ -76,5 +76,11 @@ export function createHostBridge() {
     recordStop() {
       this.send('recordStop', {});
     },
+    openMixerWindow() {
+      this.send('openMixerWindow', {});
+    },
+    closeMixerWindow() {
+      this.send('closeMixerWindow', {});
+    },
   };
 }

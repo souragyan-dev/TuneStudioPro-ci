@@ -83,6 +83,8 @@ struct PluginSlot
     bool bypassed = false;
     int latencySamples = 0;
     double param0 = 0.0, param1 = 0.0, param2 = 0.0, param3 = 0.0; ///< eq: low/mid/high dB · comp: threshold/ratio/makeup
+    std::string sidechainId;      ///< sidechain source track id for this insert
+    bool sidechainOverride = false; ///< true when the insert has its own sidechain (even empty = none)
     std::vector<std::pair<int, AutomationLane>> automation; ///< (param index 0..3, lane)
 };
 

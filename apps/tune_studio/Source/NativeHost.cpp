@@ -37,6 +37,53 @@ juce::MemoryBlock decodeBase64 (const juce::String& text)
 }
 } // namespace
 
+class MixerContent final : public juce::Component
+{
+public:
+    MixerContent()
+        : web (makeOptions())
+    {
+        addAndMakeVisible (web);
+        auto root = juce::WebBrowserComponent::getResourceProviderRoot();
+        if (! root.endsWithChar ('/'))
+            root << '/';
+        web.goToURL (root + "index.html?mixer=1");
+    }
+
+    void resized() override { web.setBounds (getLocalBounds()); }
+
+private:
+    static juce::WebBrowserComponent::Options makeOptions()
+    {
+        return juce::WebBrowserComponent::Options{}
+            .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+            .withNativeIntegrationEnabled()
+            .withKeepPageLoadedWhenBrowserIsHidden()
+            .withResourceProvider ([] (const juce::String& url) { return NativeHost::serveResource (url); });
+    }
+
+    juce::WebBrowserComponent web;
+};
+
+class MixerWindow final : public juce::DocumentWindow
+{
+public:
+    explicit MixerWindow (juce::Rectangle<int> bounds)
+        : juce::DocumentWindow ("Tune Mixer", juce::Colour (0xff0d0e10), juce::DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new MixerContent(), true);
+        setResizable (true, true);
+        setBounds (bounds);
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+
+private:
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerWindow)
+};
+
 //==============================================================================
 juce::File NativeHost::findUiRoot()
 {
@@ -121,6 +168,7 @@ NativeHost::~NativeHost()
     deviceManager.removeAudioCallback (this);
     deviceManager.closeAudioDevice();
     pluginWindows.clear();
+    mixerWindow = nullptr;
     plugins.clear();
 }
 
@@ -168,6 +216,46 @@ void NativeHost::handleUiEvent (const juce::var& message)
     else if (type == "openFile")       handleOpenFile();
     else if (type == "recordStart")    handleRecordStart (*object);
     else if (type == "recordStop")     handleRecordStop();
+    else if (type == "openMixerWindow") handleOpenMixerWindow();
+    else if (type == "closeMixerWindow") handleCloseMixerWindow();
+}
+
+void NativeHost::handleOpenMixerWindow()
+{
+    if (mixerWindow != nullptr)
+    {
+        mixerWindow->setVisible (true);
+        mixerWindow->toFront (true);
+        return;
+    }
+
+    juce::Rectangle<int> target;
+    const auto mainBounds = web.getScreenBounds();
+    const auto& displays = juce::Desktop::getInstance().getDisplays().displays;
+    for (const auto& display : displays)
+    {
+        if (! display.userArea.intersects (mainBounds))
+        {
+            target = display.userArea;
+            break;
+        }
+    }
+    if (target.isEmpty())
+    {
+        if (displays.size() > 1)
+            target = displays.getReference (displays.size() - 1).userArea;
+        else if (! displays.isEmpty())
+            target = displays.getReference (0).userArea.withSizeKeepingCentre (1100, 760);
+        else
+            target = juce::Rectangle<int> (120, 80, 1100, 760);
+    }
+    mixerWindow = std::make_unique<MixerWindow> (target);
+}
+
+void NativeHost::handleCloseMixerWindow()
+{
+    if (mixerWindow != nullptr)
+        mixerWindow->setVisible (false);
 }
 
 void NativeHost::handlePlay (juce::DynamicObject& message)

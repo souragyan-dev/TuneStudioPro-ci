@@ -1,11 +1,113 @@
 // Professional plugin window for the internal Tune effects: live response /
 // transfer / LFO / echo / decay display that follows the knobs, grouped knob
-// panel with value readouts, preset bar and per-parameter automation arming.
+// panel with value readouts, preset bar, per-parameter automation arming,
+// resizable window (drag the corner or pick a size in plugin settings) and a
+// sidechain source on every plugin.
 
 import { el, toast, openDialog, promptDialog, makeKnob } from '../controls.js';
 import * as actions from '../actions.js';
 import { INSERT_PARAM_DEFS } from '../audio/insertparams.js';
 import { getPresets, savePreset, deletePreset } from '../audio/pluginpresets.js';
+
+const PLUGIN_SIZE_KEY = 'tune.plugin.window.v1';
+const SIZE_PRESETS = [
+  { id: 'small', label: 'Small', width: 420, height: 360 },
+  { id: 'medium', label: 'Medium', width: 560, height: 500 },
+  { id: 'large', label: 'Large', width: 720, height: 620 },
+  { id: 'xl', label: 'Extra large', width: 900, height: 760 },
+];
+
+function loadPluginSizes() {
+  try {
+    const raw = localStorage.getItem(PLUGIN_SIZE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (error) { return {}; }
+}
+
+function getPluginSize(type) {
+  const saved = loadPluginSizes()[type];
+  return saved && saved.width >= 320 && saved.height >= 280 ? saved : null;
+}
+
+function savePluginSize(type, size) {
+  try {
+    const all = loadPluginSizes();
+    all[type] = { width: Math.round(size.width), height: Math.round(size.height) };
+    localStorage.setItem(PLUGIN_SIZE_KEY, JSON.stringify(all));
+  } catch (error) { /* storage unavailable */ }
+}
+
+function forgetPluginSize(type) {
+  try {
+    const all = loadPluginSizes();
+    delete all[type];
+    localStorage.setItem(PLUGIN_SIZE_KEY, JSON.stringify(all));
+  } catch (error) { /* storage unavailable */ }
+}
+
+/** Plugin settings dialog: window size presets + custom width/height. */
+function openPluginSizeSettings({ type, name, getSize, applySize }) {
+  let current = getSize();
+  const widthInput = el('input', { class: 'input', type: 'number', min: '320', max: '2000', step: '10', value: String(current.width), style: { width: '84px' } });
+  const heightInput = el('input', { class: 'input', type: 'number', min: '280', max: '1600', step: '10', value: String(current.height), style: { width: '84px' } });
+  const sizeLabel = el('span', { class: 'readout dim' }, `${current.width} × ${current.height} px`);
+  const refresh = () => {
+    current = getSize();
+    widthInput.value = String(current.width);
+    heightInput.value = String(current.height);
+    sizeLabel.textContent = `${current.width} × ${current.height} px`;
+  };
+  const presetGrid = el('div', { class: 'pw-size-presets' });
+  for (const preset of SIZE_PRESETS) {
+    presetGrid.append(el('button', {
+      class: 'btn sm', title: `${preset.width} × ${preset.height}`,
+      onclick: () => {
+        applySize({ width: preset.width, height: preset.height }, true);
+        refresh();
+      },
+    }, preset.label));
+  }
+  const dlg = openDialog({
+    title: `${name} · Plugin settings`,
+    width: 'min(400px, 100%)',
+    body: el('div', { class: 'pw-settings-body' },
+      el('div', { class: 'mini-label' }, 'Window size'),
+      el('div', { class: 'hint-text' }, 'Pick a size preset or type an exact size; you can also drag the bottom-right corner of the plugin window. The size is remembered for this plugin.'),
+      presetGrid,
+      el('div', { class: 'pw-size-row' },
+        el('span', { class: 'mini-label' }, 'Width'), widthInput,
+        el('span', { class: 'mini-label' }, 'Height'), heightInput,
+        el('button', {
+          class: 'btn sm active',
+          onclick: () => {
+            applySize({
+              width: Math.max(320, Math.min(2000, Number(widthInput.value) || current.width)),
+              height: Math.max(280, Math.min(1600, Number(heightInput.value) || current.height)),
+            }, true);
+            refresh();
+          },
+        }, 'Apply'),
+      ),
+      el('div', { class: 'pw-size-row' },
+        sizeLabel,
+        el('span', { style: { flex: '1' } }),
+        el('button', {
+          class: 'btn sm',
+          onclick: () => {
+            forgetPluginSize(type);
+            applySize({ width: 560, height: 520 }, false);
+            refresh();
+          },
+        }, 'Reset default'),
+      ),
+      el('div', { class: 'mini-label', style: { marginTop: '8px' } }, 'Sidechain'),
+      el('div', { class: 'hint-text' }, 'Every plugin has a Sidechain source on its window: dynamics use it as the detector key, other effects duck smoothly to it.'),
+    ),
+    footer: [el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Done')],
+  });
+  return dlg;
+}
 
 const CATEGORIES = {
   eq: 'Digital · Channel EQ', lineareq: 'Digital · Linear phase EQ', tilt: 'Digital · Tilt EQ',
@@ -571,11 +673,58 @@ export function openInsertDialog({ store, engine, trackId, insertId }) {
       ));
     }
 
+    // ── sidechain (every plugin has one) ──────────────────────────────────
+    const hasOverride = Object.prototype.hasOwnProperty.call(insert, 'sidechainId');
+    const scSourceId = hasOverride ? (insert.sidechainId || '') : (track.sidechainId || '');
+    const scSelect = el('select', {
+      class: 'input pw-sc-select',
+      title: 'Sidechain source track — dynamics use it as the detector key, other effects duck to it',
+      onchange: (event) => {
+        const value = event.target.value || null;
+        actions.setInsertSidechain(store, track.id, insert.id, value);
+        if (value) {
+          const src = store.findTrack(value);
+          toast(`Sidechain: ${src ? src.name : 'source'}`);
+        } else {
+          toast('Sidechain off');
+        }
+        render();
+      },
+    });
+    scSelect.append(el('option', { value: '' }, 'None'));
+    for (const other of store.project.tracks) {
+      if (other.id === track.id || other.kind === 'vca') continue;
+      const option = el('option', { value: other.id }, `${other.name}${other.kind === 'instrument' ? ' · inst' : ''}`);
+      if (other.id === scSourceId) option.selected = true;
+      scSelect.append(option);
+    }
+    const scSource = scSourceId ? store.findTrack(scSourceId) : null;
+    const scRow = el('div', { class: 'pw-sc-row' },
+      el('span', { class: 'pw-sc-badge' }, 'SC'),
+      el('span', { class: 'pw-sc-label' }, 'Sidechain'),
+      scSelect,
+      el('span', { class: 'pw-sc-hint' }, scSource ? `Key: ${scSource.name}` : 'Off — pick a source track'),
+    );
+
+    const openSettings = () => openPluginSizeSettings({
+      type: insert.type,
+      name: insert.name,
+      getSize: () => currentSize,
+      applySize: (size, save) => {
+        applySize(size);
+        if (save) savePluginSize(insert.type, currentSize);
+      },
+    });
+
     body.append(
       el('div', { class: 'pw-head' },
         el('div', { class: 'pw-name' }, insert.name, insert.bypassed ? el('span', { class: 'pw-bypass' }, 'BYPASSED') : null),
-        el('div', { class: 'pw-track' }, track.name),
+        el('div', { class: 'pw-head-right' },
+          el('div', { class: 'pw-track' }, track.name),
+          el('button', { class: 'btn sm ghost pw-settings', title: 'Plugin settings — window size', onclick: openSettings }, '⚙'),
+        ),
       ),
+      scRow,
       presetRow,
       el('div', { class: 'pw-screen' }, graphCanvas),
       knobGrid,
@@ -599,14 +748,85 @@ export function openInsertDialog({ store, engine, trackId, insertId }) {
       }, 'Remove'),
       el('button', { class: 'btn active', onclick: () => dlg.close() }, 'Close'),
     ],
-    width: 'min(520px, 100%)',
+    width: 'min(560px, 100%)',
   });
+  dlg.dialog.classList.add('pw-dialog');
   const { insert } = lookup();
+  let currentSize = { width: 560, height: 520 };
+  const clampSize = (size) => {
+    const maxW = Math.max(320, window.innerWidth - 16);
+    const maxH = Math.max(280, window.innerHeight - 16);
+    return {
+      width: Math.max(380, Math.min(maxW, Math.round(size.width) || 560)),
+      height: Math.max(300, Math.min(maxH, Math.round(size.height) || 520)),
+    };
+  };
+  const keepInView = () => {
+    if (dlg.dialog.style.position !== 'fixed') return;
+    const maxLeft = Math.max(6, window.innerWidth - currentSize.width - 6);
+    const maxTop = Math.max(6, window.innerHeight - currentSize.height - 6);
+    const left = Math.min(maxLeft, Math.max(6, parseFloat(dlg.dialog.style.left) || 6));
+    const top = Math.min(maxTop, Math.max(6, parseFloat(dlg.dialog.style.top) || 6));
+    dlg.dialog.style.left = `${left}px`;
+    dlg.dialog.style.top = `${top}px`;
+  };
+  const applySize = (size) => {
+    currentSize = clampSize(size);
+    dlg.dialog.style.width = `${currentSize.width}px`;
+    dlg.dialog.style.height = `${currentSize.height}px`;
+    dlg.dialog.style.maxWidth = 'none';
+    dlg.dialog.style.maxHeight = 'none';
+    keepInView();
+    requestAnimationFrame(() => redraw());
+  };
+  const savedSize = insert ? getPluginSize(insert.type) : null;
+  applySize(savedSize || { width: 560, height: 520 });
+
+  // bottom-right resize handle (desktop-style plugin window)
+  const resizer = el('div', { class: 'pw-resize', title: 'Drag to resize the plugin window' });
+  dlg.dialog.append(resizer);
+  resizer.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = dlg.dialog.getBoundingClientRect();
+    if (dlg.dialog.style.position !== 'fixed') {
+      dlg.dialog.style.position = 'fixed';
+      dlg.dialog.style.left = `${rect.left}px`;
+      dlg.dialog.style.top = `${rect.top}px`;
+      dlg.dialog.style.margin = '0';
+      dlg.dialog.style.transform = 'none';
+    }
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startW = rect.width;
+    const startH = rect.height;
+    try { resizer.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+    const onMove = (move) => {
+      applySize({ width: startW + (move.clientX - startX), height: startH + (move.clientY - startY) });
+    };
+    const onUp = () => {
+      resizer.removeEventListener('pointermove', onMove);
+      resizer.removeEventListener('pointerup', onUp);
+      resizer.removeEventListener('pointercancel', onUp);
+      const { insert: current } = lookup();
+      if (current) savePluginSize(current.type, currentSize);
+      requestAnimationFrame(() => redraw());
+    };
+    resizer.addEventListener('pointermove', onMove);
+    resizer.addEventListener('pointerup', onUp);
+    resizer.addEventListener('pointercancel', onUp);
+  });
+
   const titleEl = dlg.dialog.querySelector('.dialog-title');
   if (titleEl && insert) titleEl.textContent = `${insert.name} · Tune`;
   render();
-  const onResize = () => redraw();
+  const onResize = () => { applySize(currentSize); redraw(); };
   window.addEventListener('resize', onResize);
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => requestAnimationFrame(() => redraw()));
+    resizeObserver.observe(dlg.dialog);
+  }
   const offProject = store.on('project', () => {
     if (!dlg.root.isConnected) return;
     const { insert: current } = lookup();
@@ -620,6 +840,7 @@ export function openInsertDialog({ store, engine, trackId, insertId }) {
   const originalClose = dlg.close;
   dlg.close = () => {
     window.removeEventListener('resize', onResize);
+    if (resizeObserver) resizeObserver.disconnect();
     if (typeof offProject === 'function') offProject();
     originalClose();
   };

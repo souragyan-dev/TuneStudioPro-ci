@@ -63,6 +63,8 @@ private:
     void handleOpenFile();
     void handleRecordStart (juce::DynamicObject& message);
     void handleRecordStop();
+    void handleOpenMixerWindow();
+    void handleCloseMixerWindow();
 
     void rebuildPluginChain (const juce::var& projectRoot);
     void trackProcess (int trackIndex, float* left, float* right, int numFrames);
@@ -110,6 +112,7 @@ private:
     std::vector<std::unique_ptr<PluginInstance>> plugins;
     std::vector<std::vector<juce::String>> trackPluginInserts; // track index -> insert ids
     std::vector<std::unique_ptr<juce::DocumentWindow>> pluginWindows;
+    std::unique_ptr<juce::DocumentWindow> mixerWindow;
     std::atomic<bool> scanning { false };
 
     // recording

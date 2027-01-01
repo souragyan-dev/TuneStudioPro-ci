@@ -8,7 +8,27 @@ import { createTrackIcon, inferTrackIcon, hexToRgba, shade } from '../icons.js';
 import { openTrackStyleMenu } from './trackstyle.js';
 import { getPref } from '../prefs.js';
 
-export function createMixerUI({ store, engine, app }) {
+export function createMixerUI({ store, engine, app, ops = null }) {
+  const localOps = ops || {
+    selectTrack: (trackId) => store.selectTrack(trackId),
+    commitParameter: (trackId, param, value, points) => actions.commitParameter(store, trackId, param, value, points),
+    setSend: (trackId, sendId, value) => actions.setSend(store, trackId, sendId, value),
+    updateTrack: (trackId, patch, label) => actions.updateTrack(store, trackId, patch, label),
+    addInsert: (trackId, type) => actions.addInsert(store, trackId, type),
+    toggleInsertBypass: (trackId, insertId) => actions.toggleInsertBypass(store, trackId, insertId),
+    updateProject: (patch, label) => actions.updateProject(store, patch, label),
+    openInsert: (trackId, insert) => {
+      store.selectTrack(trackId);
+      if (insert.format === 'VST3' || insert.format === 'AU') app?.openPluginEditor?.(insert.id);
+      else app?.openInsertEditor?.(trackId, insert.id);
+    },
+    openStyleMenu: (args) => openTrackStyleMenu({ store, ...args }),
+    liveTrack: (trackId, patch) => engine.liveTrack(trackId, patch),
+    liveMaster: (value) => engine.liveMaster(value),
+    positionTicks: () => store.positionTicks(),
+    isPlaying: () => !!store.transport.playing,
+  };
+  const api = ops || localOps;
   const root = document.getElementById('mixer');
   let strips = [];
   let master = null;
@@ -22,25 +42,25 @@ export function createMixerUI({ store, engine, app }) {
 
     const panKnob = makeKnob({
       value: track.pan, min: -1, max: 1, bipolar: true, defaultValue: 0, small: true, format: fmtPan,
-      onInput: (v) => engine.liveTrack(track.id, { pan: v }),
-      onCommit: (v) => actions.commitParameter(store, track.id, 'pan', v),
+      onInput: (v) => api.liveTrack(track.id, { pan: v }),
+      onCommit: (v) => api.commitParameter(track.id, 'pan', v),
     });
 
     const fader = makeFader({
       value: track.volumeDb, min: -60, max: 6,
       onInput: (v) => {
-        engine.liveTrack(track.id, { volumeDb: v });
+        api.liveTrack(track.id, { volumeDb: v });
         dbLabel.textContent = `${fmtDb(v)} dB`;
         const lane = track.automation?.volume;
-        if (store.transport.playing && lane && lane.mode !== 'read' && lane.mode !== 'off') {
-          points.push({ tick: store.positionTicks(), value: v });
+        if (api.isPlaying() && lane && lane.mode !== 'read' && lane.mode !== 'off') {
+          points.push({ tick: api.positionTicks(), value: v });
         }
       },
       onCommit: (v) => {
         const recorded = points.splice(0, points.length);
         const lane = track.automation?.volume;
         const write = lane && (lane.mode === 'touch' || lane.mode === 'latch' || lane.mode === 'write');
-        actions.commitParameter(store, track.id, 'volume', v, write ? recorded : []);
+        api.commitParameter(track.id, 'volume', v, write ? recorded : []);
       },
     });
 
@@ -48,14 +68,7 @@ export function createMixerUI({ store, engine, app }) {
     meter.canvas.style.width = '12px';
     meter.canvas.style.height = '100%';
 
-    const openInsert = (insert) => {
-      store.selectTrack(track.id);
-      if (insert.format === 'VST3' || insert.format === 'AU') {
-        app?.openPluginEditor?.(insert.id);
-      } else {
-        app?.openInsertEditor?.(track.id, insert.id);
-      }
-    };
+    const openInsert = (insert) => api.openInsert(track.id, insert);
 
     const inserts = track.inserts.map((insert) => {
       const slot = el('div', {
@@ -67,52 +80,52 @@ export function createMixerUI({ store, engine, app }) {
       el('span', { class: 'insert-name' }, insert.name));
       slot.querySelector('.insert-power').addEventListener('click', (e) => {
         e.stopPropagation();
-        store.selectTrack(track.id);
-        actions.toggleInsertBypass(store, track.id, insert.id);
+        api.selectTrack(track.id);
+        api.toggleInsertBypass(track.id, insert.id);
       });
       return slot;
     });
 
     const addInsert = el('div', {
       class: 'insert-slot empty', title: 'Insert Tune EQ',
-      onclick: () => { store.selectTrack(track.id); actions.addInsert(store, track.id, 'eq'); },
+      onclick: () => { api.selectTrack(track.id); api.addInsert(track.id, 'eq'); },
     }, '＋ EQ');
     const addComp = el('div', {
       class: 'insert-slot empty', title: 'Insert Tune Comp',
-      onclick: () => { store.selectTrack(track.id); actions.addInsert(store, track.id, 'comp'); },
+      onclick: () => { api.selectTrack(track.id); api.addInsert(track.id, 'comp'); },
     }, '＋ Comp');
 
     const sendKnob = makeKnob({
       value: track.sends?.reverb ?? 0, min: 0, max: 1, defaultValue: 0, small: true,
       format: (v) => `${Math.round(v * 100)}%`, label: 'Reverb send',
-      onInput: (v) => engine.liveTrack(track.id, { send: v }),
-      onCommit: (v) => actions.setSend(store, track.id, 'reverb', v),
+      onInput: (v) => api.liveTrack(track.id, { send: v }),
+      onCommit: (v) => api.setSend(track.id, 'reverb', v),
     });
 
     const inGainKnob = makeKnob({
       value: track.inputGainDb ?? 0, min: -24, max: 24, bipolar: true, defaultValue: 0, small: true,
       format: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, label: 'Input gain',
-      onInput: (v) => engine.liveTrack(track.id, { inputGainDb: v }),
-      onCommit: (v) => actions.updateTrack(store, track.id, { inputGainDb: v }, 'Input gain'),
+      onInput: (v) => api.liveTrack(track.id, { inputGainDb: v }),
+      onCommit: (v) => api.updateTrack(track.id, { inputGainDb: v }, 'Input gain'),
     });
     const hpfKnob = makeKnob({
       value: hpfNorm(track.hpfHz || 0), min: 0, max: 1, defaultValue: 0, small: true,
       format: (v) => (v <= 0.001 ? 'HPF off' : `HPF ${Math.round(hpfFreq(v))} Hz`), label: 'High-pass',
-      onInput: (v) => engine.liveTrack(track.id, { hpfHz: v <= 0.001 ? 0 : hpfFreq(v) }),
-      onCommit: (v) => actions.updateTrack(store, track.id, { hpfHz: v <= 0.001 ? 0 : Math.round(hpfFreq(v)) }, 'Track HPF'),
+      onInput: (v) => api.liveTrack(track.id, { hpfHz: v <= 0.001 ? 0 : hpfFreq(v) }),
+      onCommit: (v) => api.updateTrack(track.id, { hpfHz: v <= 0.001 ? 0 : Math.round(hpfFreq(v)) }, 'Track HPF'),
     });
     const phaseBtn = el('button', {
       class: `th-btn phase${track.phaseInvert ? ' on' : ''}`, title: 'Invert polarity (Ø)',
       onclick: () => {
-        engine.liveTrack(track.id, { phaseInvert: !track.phaseInvert });
-        actions.updateTrack(store, track.id, { phaseInvert: !track.phaseInvert }, 'Phase invert');
+        api.liveTrack(track.id, { phaseInvert: !track.phaseInvert });
+        api.updateTrack(track.id, { phaseInvert: !track.phaseInvert }, 'Phase invert');
       },
     }, 'Ø');
 
     const band = el('button', {
       class: 'strip-band', title: 'Track color & icon — click to change',
       style: { background: `linear-gradient(180deg, ${shade(track.color, 0.2)} 0%, ${track.color} 46%, ${shade(track.color, -0.44)} 100%)` },
-      onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: band, focus: 'color' }); },
+      onclick: (e) => { e.stopPropagation(); api.openStyleMenu({ trackId: track.id, anchor: band, focus: 'color' }); },
     },
     createTrackIcon(track.icon || inferTrackIcon(track), track.color, 22),
     el('span', { class: 'strip-band-num' }, String(index + 1).padStart(2, '0')),
@@ -145,15 +158,15 @@ export function createMixerUI({ store, engine, app }) {
     el('div', { class: 'strip-btns' },
       el('button', {
         class: `th-btn mute${track.mute ? ' on' : ''}`, title: 'Mute',
-        onclick: () => { engine.liveTrack(track.id, { mute: !track.mute }); actions.updateTrack(store, track.id, { mute: !track.mute }, 'Mute'); },
+        onclick: () => { api.liveTrack(track.id, { mute: !track.mute }); api.updateTrack(track.id, { mute: !track.mute }, 'Mute'); },
       }, 'M'),
       el('button', {
         class: `th-btn solo${track.solo ? ' on' : ''}`, title: 'Solo',
-        onclick: () => { engine.liveTrack(track.id, { solo: !track.solo }); actions.updateTrack(store, track.id, { solo: !track.solo }, 'Solo'); },
+        onclick: () => { api.liveTrack(track.id, { solo: !track.solo }); api.updateTrack(track.id, { solo: !track.solo }, 'Solo'); },
       }, 'S'),
       el('button', {
         class: `th-btn rec${track.armed ? ' on' : ''}`, title: 'Arm for recording',
-        onclick: () => actions.updateTrack(store, track.id, { armed: !track.armed }, 'Arm track'),
+        onclick: () => api.updateTrack(track.id, { armed: !track.armed }, 'Arm track'),
       }, '●'),
     ),
     dbLabel);
@@ -174,13 +187,13 @@ export function createMixerUI({ store, engine, app }) {
     const dbLabel = el('div', { class: 'strip-db' }, `${fmtDb(project.master.volumeDb)} dB`);
     const fader = makeFader({
       value: project.master.volumeDb, min: -40, max: 6,
-      onInput: (v) => { engine.liveMaster(v); dbLabel.textContent = `${fmtDb(v)} dB`; },
-      onCommit: (v) => actions.updateProject(store, { master: { ...store.project.master, volumeDb: v } }, 'Master volume'),
+      onInput: (v) => { api.liveMaster(v); dbLabel.textContent = `${fmtDb(v)} dB`; },
+      onCommit: (v) => api.updateProject({ master: { ...store.project.master, volumeDb: v } }, 'Master volume'),
     });
     const returnKnob = makeKnob({
       value: project.master.reverbReturnDb, min: -40, max: 6, defaultValue: -8, small: true,
       format: (v) => `${fmtDb(v)} dB`,
-      onCommit: (v) => actions.updateProject(store, { master: { ...store.project.master, reverbReturnDb: v } }, 'Reverb return'),
+      onCommit: (v) => api.updateProject({ master: { ...store.project.master, reverbReturnDb: v } }, 'Reverb return'),
     });
 
     // dBFS scale labels beside the master meter (−60 … +6 dB, same mapping as Meter)

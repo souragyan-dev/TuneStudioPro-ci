@@ -18,6 +18,12 @@ export function panGains(pan) {
   return [Math.cos(a), Math.sin(a)];
 }
 
+// Dynamic effects that use the sidechain as their detector; every other plugin
+// gets smooth sidechain ducking instead.
+const SIDECHAIN_DETECTOR_TYPES = new Set([
+  'comp', 'gate', 'deesser', 'transient', 'expander', 'multiband', 'dyneq', 'compo', 'compf',
+]);
+
 function ticksToSamples(ticks, bpm, sampleRate) {
   return Math.round((ticks * sampleRate * 60) / (bpm * TICKS_PER_QUARTER));
 }
@@ -765,6 +771,10 @@ export class Mixer {
           lanes,
           bypassed: !!slot.bypassed,
           latency: Math.max(0, slot.latencySamples || 0),
+          sidechainOverride: Object.prototype.hasOwnProperty.call(slot, 'sidechainId'),
+          sidechainId: Object.prototype.hasOwnProperty.call(slot, 'sidechainId') ? (slot.sidechainId || null) : undefined,
+          sidechainIndex: -1,
+          scEnv: 1,
           state: createInsertState(slot, sr),
         };
       }),
@@ -792,6 +802,16 @@ export class Mixer {
       if (!t.sidechainId) return;
       const srcIndex = this.tracks.findIndex((other) => other.id === t.sidechainId);
       t.sidechainIndex = srcIndex >= 0 && srcIndex !== index ? srcIndex : -1;
+    });
+    // per-insert sidechain: an explicit insert.sidechainId overrides the
+    // track's source; otherwise the track-level sidechain is used.
+    this.tracks.forEach((t, index) => {
+      for (const ins of t.inserts) {
+        const sourceId = ins.sidechainOverride ? ins.sidechainId : t.sidechainId;
+        ins.sidechainIndex = sourceId
+          ? this.tracks.findIndex((other) => other.id === sourceId && other.id !== t.id)
+          : -1;
+      }
     });
     this.trackOrder = [];
     this.tracks.forEach((t, index) => { if (!t.isVca && !t.isBusLike) this.trackOrder.push(index); });
@@ -993,6 +1013,7 @@ export class Mixer {
           }
         }
         const state = insert.state;
+        const scPeak = insert.sidechainIndex >= 0 ? this.lastTrackPeaks[insert.sidechainIndex] : -1;
         if (state.type === 'eq') {
           configureEq(state, insert.slot.params || {}, sr);
           for (let i = 0; i < frames; i++) {
@@ -1010,9 +1031,8 @@ export class Mixer {
           state.attackCoeff = 1 - Math.exp(-1 / ((attackMs / 1000) * sr));
           const slope = 1 / ratio - 1;
           const knee = 6;
-          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
-            const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = scPeak >= 0 ? scPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const over = db - threshold;
             let targetDb;
@@ -1032,9 +1052,8 @@ export class Mixer {
           const holdMs = Math.max(0, Math.min(1000, params.holdMs ?? 0));
           const holdSamples = Math.round((holdMs / 1000) * sr);
           state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
-          const keyPeakGate = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
           for (let i = 0; i < frames; i++) {
-            const peak = keyPeakGate >= 0 ? keyPeakGate : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = scPeak >= 0 ? scPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             let target;
             if (db >= threshold) { state.holdLeft = holdSamples; target = 1; }
@@ -1198,7 +1217,7 @@ export class Mixer {
             const dryR = trackR[i];
             const hiL = state.hp[0].process(dryL);
             const hiR = state.hp[1].process(dryR);
-            const peak = Math.max(Math.abs(hiL), Math.abs(hiR));
+            const peak = scPeak >= 0 ? scPeak : Math.max(Math.abs(hiL), Math.abs(hiR));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const over = db - threshold;
             const targetDb = over > 0 ? -Math.min(rangeDb, over) : 0;
@@ -1215,7 +1234,7 @@ export class Mixer {
           const attackGain = dbToGain(attackDb);
           const sustainGain = dbToGain(sustainDb);
           for (let i = 0; i < frames; i++) {
-            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = scPeak >= 0 ? scPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const fc = peak > state.fast ? state.fastAttack : state.fastRelease;
             state.fast += (peak - state.fast) * fc;
             const sc = peak > state.slow ? state.slowAttack : state.slowRelease;
@@ -1234,7 +1253,7 @@ export class Mixer {
           const releaseMs = Math.max(20, Math.min(1000, params.releaseMs ?? 120));
           state.releaseCoeff = 1 - Math.exp(-1 / ((releaseMs / 1000) * sr));
           for (let i = 0; i < frames; i++) {
-            const peak = Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
+            const peak = scPeak >= 0 ? scPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
             const under = threshold - db;
             const targetDb = under > 0 ? -under * (ratio - 1) : 0;
@@ -1270,7 +1289,7 @@ export class Mixer {
             for (let b = 0; b < 3; b++) {
               const bL = b === 0 ? lowL : b === 1 ? l - lowL - highL : highL;
               const bR = b === 0 ? lowR : b === 1 ? r - lowR - highR : highR;
-              const pk = Math.max(Math.abs(bL), Math.abs(bR));
+              const pk = scPeak >= 0 ? scPeak : Math.max(Math.abs(bL), Math.abs(bR));
               const db = pk > 1e-7 ? 20 * Math.log10(pk) : -140;
               const over = db - threshold;
               const target = over > 0 ? over * slope : 0;
@@ -1425,7 +1444,7 @@ export class Mixer {
             const dryR = trackR[i];
             const bl = state.bp[0].process(dryL);
             const br = state.bp[1].process(dryR);
-            const pk = Math.max(Math.abs(bl), Math.abs(br));
+            const pk = scPeak >= 0 ? scPeak : Math.max(Math.abs(bl), Math.abs(br));
             const db = pk > 1e-7 ? 20 * Math.log10(pk) : -140;
             const over = db - threshold;
             const targetDb = over > 0 ? -Math.min(rangeDb, over) : 0;
@@ -1522,7 +1541,7 @@ export class Mixer {
           state.attackCoeff = 1 - Math.exp(-1 / ((attackMs / 1000) * sr));
           const slope = 1 / ratio - 1;
           const knee = 6;
-          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
+          const keyPeak = scPeak;
           for (let i = 0; i < frames; i++) {
             const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
@@ -1553,7 +1572,7 @@ export class Mixer {
           state.releaseCoeff = 1 - Math.exp(-1 / (0.08 * sr));
           const slope = 1 / ratio - 1;
           const knee = 3;
-          const keyPeak = track.sidechainIndex >= 0 ? this.lastTrackPeaks[track.sidechainIndex] : -1;
+          const keyPeak = scPeak;
           for (let i = 0; i < frames; i++) {
             const peak = keyPeak >= 0 ? keyPeak : Math.max(Math.abs(trackL[i]), Math.abs(trackR[i]));
             const db = peak > 1e-7 ? 20 * Math.log10(peak) : -140;
@@ -1739,6 +1758,17 @@ export class Mixer {
             const wetR = 0.25 * (aR[0] + aR[1] + aR[2] + aR[3]);
             trackL[i] = dryL * (1 - mix) + wetL * mix;
             trackR[i] = dryR * (1 - mix) + wetR * mix;
+          }
+        }
+        // Sidechain on every plugin: dynamics above use the key as their
+        // detector; all other effects duck smoothly to the sidechain signal.
+        if (scPeak >= 0 && !SIDECHAIN_DETECTOR_TYPES.has(state.type)) {
+          const target = 1 / (1 + 2.5 * scPeak);
+          const coeff = target < insert.scEnv ? 0.45 : 0.08;
+          insert.scEnv += (target - insert.scEnv) * coeff;
+          for (let i = 0; i < frames; i++) {
+            trackL[i] *= insert.scEnv;
+            trackR[i] *= insert.scEnv;
           }
         }
       }

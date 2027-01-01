@@ -76,6 +76,7 @@ export function createToolbar({ store, engine, app }) {
     viewSwitch.append(btn);
   }
 
+  const btnSecond = el('button', { class: 'btn sm', title: 'Mixer on second display — opens the Mixer in its own window and puts it on the other monitor', onclick: () => app.toggleMixerWindow?.() }, '2nd Screen');
   const btnBrowser = el('button', { class: 'btn sm', title: 'Browser panel', onclick: () => app.togglePanel('browser') }, 'Browser');
   const btnInspector = el('button', { class: 'btn sm', title: 'Inspector panel', onclick: () => app.togglePanel('inspector') }, 'Inspector');
   const btnAudio = el('button', { class: 'btn sm', title: 'Audio settings: device, buffer, sample rate', onclick: () => app.openAudioSettings() }, 'Audio');
@@ -110,7 +111,7 @@ export function createToolbar({ store, engine, app }) {
   const subRow = el('div', { class: 'tb-row sub' },
     viewSwitch,
     el('div', { class: 'tb-sep' }),
-    el('div', { class: 'tb-group' }, btnBrowser, btnInspector, btnAudio, btnSession, btnTuning, btnProject),
+    el('div', { class: 'tb-group' }, btnSecond, btnBrowser, btnInspector, btnAudio, btnSession, btnTuning, btnProject),
     el('div', { class: 'spacer' }),
     projName,
     el('div', { class: 'tb-group' }, btnUndo, btnRedo, btnHistory, btnSave, btnOpen, btnExport),
@@ -130,6 +131,7 @@ export function createToolbar({ store, engine, app }) {
     for (const [id, btn] of viewButtons) btn.classList.toggle('active', store.view === id);
     btnBrowser.classList.toggle('active', store.panels.browser);
     btnInspector.classList.toggle('active', store.panels.inspector);
+    btnSecond.classList.toggle('active', !!(app.isMixerWindowOpen?.() || app.isSecondScreenEnabled?.()));
     btnUndo.classList.toggle('active', store.undoTree.canUndo());
     btnRedo.classList.toggle('active', store.undoTree.canRedo());
     btnHistory.textContent = `History ${store.undoTree.nodes.length}`;
@@ -178,6 +180,7 @@ export function createToolbar({ store, engine, app }) {
   store.on('transport', refreshTransport);
   store.on('view', refresh);
   store.on('selection', refresh);
+  store.on('pref', refresh);
 
   refresh();
   refreshTransport();

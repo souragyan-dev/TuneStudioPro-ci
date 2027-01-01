@@ -120,6 +120,10 @@ private:
         int type = 0;          // 0 = EQ, 1 = comp, 2 = tilt, 3 = gate, 4 = delay, 5 = chorus, 6 = flanger, 7 = distortion, 8 = bit crusher, 9 = phaser, 10 = de-esser, 11 = transient, 12 = expander, 13 = multiband, 14 = stereo delay, 15 = plate, 16 = pitch shifter, 17 = dynamic EQ, 18 = linear-phase EQ, 19 = spring reverb
         bool bypassed = false;
         double p0 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0; // EQ: low/mid/high dB · Comp: threshold/ratio/makeup
+        std::string sidechainId;
+        bool sidechainOverride = false;
+        int sidechainTrack = -1;
+        double scEnv = 1.0;
         double z1[3][2], z2[3][2];             // three biquad stages, two channels
         double env = 0.0;
         double gateGain = 1.0;
