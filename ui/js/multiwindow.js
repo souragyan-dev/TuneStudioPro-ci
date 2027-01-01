@@ -94,7 +94,8 @@ export function createMultiWindow({ store, engine, app, bridge = null }) {
     document.addEventListener('keydown', tryOpen, true);
   }
 
-  function open() {
+  function open(options = {}) {
+    const silent = !!options.silent;
     if (isOpen()) {
       try { popup.focus(); } catch (error) { /* ignore */ }
       return true;
@@ -137,7 +138,7 @@ export function createMultiWindow({ store, engine, app, bridge = null }) {
     let win = null;
     try { win = window.open(mixerUrl(), 'tuneMixerWindow', features); } catch (error) { win = null; }
     if (!win) {
-      toast('Allow pop-ups for Tune Studio Pro to open the Mixer on the second display');
+      if (!silent) toast('Allow pop-ups for Tune Studio Pro to open the Mixer on the second display');
       return false;
     }
     popup = win;
@@ -192,7 +193,7 @@ export function createMultiWindow({ store, engine, app, bridge = null }) {
     if (!enabled) return;
     try { await getScreens(); } catch (error) { /* ignore */ }
     if (!enabled) return;
-    if (!open()) armGestureRetry();
+    if (!open({ silent: true })) armGestureRetry();
   }
 
   return {

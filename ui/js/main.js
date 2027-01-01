@@ -27,6 +27,7 @@ import { openExportDialog } from './ui/exportdialog.js';
 import { openSongSetupDialog } from './ui/songsetupdialog.js';
 import { openPreferencesDialog } from './ui/preferencesdialog.js';
 import { openPluginManagerDialog } from './ui/pluginmanagerdialog.js';
+import { saveSessionTemplate } from './cloud.js';
 import { createMenuBar } from './ui/menubar.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
@@ -50,6 +51,33 @@ import { createMultiWindow } from './multiwindow.js';
 import * as actions from './actions.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ── Hide / Show overlay (Tune Studio app menu) ───────────────────────────
+function ensureHiddenOverlay() {
+  let overlay = document.getElementById('app-hidden-overlay');
+  if (overlay) return overlay;
+  const message = el('div', { class: 'hidden-message' }, 'Tune Studio Pro is hidden.');
+  const button = el('button', { class: 'btn sm active', onclick: () => hideAppHidden() }, 'Show Tune Studio');
+  overlay = el('div', { id: 'app-hidden-overlay', class: 'app-hidden-overlay', hidden: true },
+    el('div', { class: 'hidden-brand' }, 'TUNE STUDIO PRO'),
+    message, button);
+  overlay.addEventListener('click', () => hideAppHidden());
+  document.body.append(overlay);
+  return overlay;
+}
+
+function showAppHidden(message) {
+  const overlay = ensureHiddenOverlay();
+  overlay.querySelector('.hidden-message').textContent = message;
+  overlay.hidden = false;
+  document.body.classList.add('app-hidden-mode');
+}
+
+function hideAppHidden() {
+  const overlay = document.getElementById('app-hidden-overlay');
+  if (overlay) overlay.hidden = true;
+  document.body.classList.remove('app-hidden-mode');
+}
 
 const store = new Store();
 store.panels = {
@@ -428,7 +456,51 @@ const app = {
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
   openExportMix() { return openExportDialog({ store, app, tab: 'mixdown' }); },
   openSongSetup() { return openSongSetupDialog({ store, app }); },
-  openPreferences() { return openPreferencesDialog({ store }); },
+  openPreferences() { return openPreferencesDialog({ store, app }); },
+  isNativeEngine: !!hostBridge,
+  hideWindow() { showAppHidden('Tune Studio Pro is hidden. Click anywhere to bring the interface back.'); },
+  hideOthers() { showAppHidden('Other windows are hidden. Click anywhere to show everything again.'); },
+  showAll() { hideAppHidden(); },
+  async quit() {
+    writeAutosave(store);
+    toast('Project autosaved.');
+    try { window.close(); } catch (error) { /* ignore */ }
+    showAppHidden('Tune Studio Pro is ready to quit — you can close this window now (the session was autosaved).');
+  },
+  saveProjectAs() {
+    promptDialog('Save project as', 'Project name', store.project.name, async (value) => {
+      const name = String(value || '').trim();
+      if (!name) return;
+      actions.updateProject(store, { name }, 'Rename project');
+      await saveProject();
+    });
+  },
+  saveNewVersion() {
+    try {
+      const raw = localStorage.getItem('tune.snapshots.v1');
+      const all = raw ? JSON.parse(raw) : {};
+      const list = Array.isArray(all[store.project.name]) ? all[store.project.name] : [];
+      list.unshift({
+        id: `ver-${Date.now().toString(36)}`,
+        name: `Version ${list.length + 1}`,
+        at: Date.now(),
+        project: structuredClone(store.project),
+      });
+      all[store.project.name] = list.slice(0, 20);
+      localStorage.setItem('tune.snapshots.v1', JSON.stringify(all));
+      toast(`Saved new version (${list.length}) — restore from Session → Snapshots`);
+    } catch (error) {
+      toast('Could not save the version');
+    }
+  },
+  saveAsTemplate() {
+    promptDialog('Save as template', 'Template name', store.project.name, (value) => {
+      const name = String(value || '').trim();
+      if (!name) return;
+      saveSessionTemplate(store, name);
+      toast(`Template “${name}” saved to Cloud → Session library`);
+    });
+  },
   openPluginManager() { return openPluginManagerDialog({ store, app }); },
   openEditorTab(tab) { editorUI?.showTab?.(tab); },
   openBrowserTab(tab) {

@@ -127,11 +127,32 @@ function buildMenus() {
 
   return [
     {
-      id: 'project', label: 'Project',
+      id: 'tunestudio', label: 'Tune Studio',
       items: (ctx) => [
-        ['New', [
-          ['New Session…', command('newProject')],
-          '-',
+        ['About Tune Studio Pro', () => showAbout()],
+        '-',
+        ['Preferences…', (context) => context.app.openPreferences()],
+        '-',
+        ['Services', [
+          ['Open Project…', command('openProject')],
+          ['Save Project', command('save')],
+          ['Export Mixdown…', command('exportMix')],
+          ['Import Audio Files…', (context) => context.app.importAudio()],
+          ['Voice Command…', command('voice')],
+        ]],
+        '-',
+        ['Hide Tune Studio', (context) => context.app.hideWindow()],
+        ['Hide Others', (context) => context.app.hideOthers()],
+        ['Show All', (context) => context.app.showAll()],
+        '-',
+        ['Quit Tune Studio', (context) => context.app.quit()],
+      ],
+    },
+    {
+      id: 'file', label: 'File',
+      items: (ctx) => [
+        ['New Song…', command('newProject')],
+        ['New from Template', [
           ...TEMPLATES.map((template) => [`From Template: ${template.name}`, () => {
             promptDialog('New session from template', 'Session name', template.name, (name) => {
               applyTemplate(ctx.store, template.id, String(name || template.name).trim() || template.name);
@@ -139,32 +160,32 @@ function buildMenus() {
             });
           }]),
         ]],
-        ['Open Project…', command('openProject')],
+        ['Open Song…', command('openProject')],
+        '-',
+        ['Save', command('save')],
+        ['Save As…', (context) => context.app.saveProjectAs()],
+        ['Save New Version', (context) => context.app.saveNewVersion()],
+        ['Save as Template…', (context) => context.app.saveAsTemplate()],
+        '-',
         ['Import', [
-          ['Audio Files…', () => ctx.app.importAudio()],
+          ['Audio Files…', (context) => context.app.importAudio()],
           ['Project Bundle (.tune.zip)…', command('openProject')],
-          ['Pro Tools Exchange (ZIP)…', () => ctx.app.openSession()],
-          ['AAF / OMF…', () => ctx.app.openSession()],
+          ['Pro Tools Exchange (ZIP)…', (context) => context.app.openSession()],
+          ['AAF / OMF…', (context) => context.app.openSession()],
+          ['Video / Picture…', (context) => context.app.openVideo()],
         ]],
-        '-',
-        ['Save Project', command('save')],
-        ['Save a Copy…', command('save')],
-        '-',
         ['Export', [
           ['Export Mixdown…', command('exportMix')],
           ['Export Stems…', command('exportStems')],
           ['Export Selected Tracks as Stems…', command('exportSelectedStems')],
           '-',
+          ['Surround / Atmos (ADM-BWF)…', command('surround')],
           ['Session & Delivery Bundle…', command('splitter')],
           ['Cloud Review Link & Library…', command('cloud')],
         ]],
-        ['Audio I/O Setup…', command('ioSetup')],
         '-',
         ['Song Setup / Project Info…', (context) => context.app.openSongSetup()],
         ['Project Manager…', command('projectManager')],
-        ['Rename Project…', (context) => context.app.renameProject()],
-        '-',
-        ['Preferences…', (context) => context.app.openPreferences()],
       ],
     },
     {
