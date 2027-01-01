@@ -23,6 +23,7 @@ import { openCloudDialog } from './ui/clouddialog.js';
 import { openMidiToolsDialog } from './ui/miditools.js';
 import { openVocalToolsDialog } from './ui/vocaltools.js';
 import { openShortcutsDialog } from './ui/shortcuts.js';
+import { openExportDialog } from './ui/exportdialog.js';
 import { createMenuBar } from './ui/menubar.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
@@ -244,6 +245,10 @@ function openProject() {
 }
 
 function exportMix() {
+  return openExportDialog({ store, app, tab: 'mixdown' });
+}
+
+function legacyExportMix() {
   const depthSelect = el('select', { class: 'input' },
     el('option', { value: '24' }, '24-bit PCM (delivery standard)'),
     el('option', { value: '32' }, '32-bit float (mastering)'),
@@ -418,6 +423,14 @@ const app = {
   isSecondScreenEnabled() { return !!multiWindow?.enabled; },
   openVideo() { videoPanel?.toggle(); },
   openInsertEditor(trackId, insertId) { return openInsertDialog({ store, engine, trackId, insertId }); },
+  openExportMix() { return openExportDialog({ store, app, tab: 'mixdown' }); },
+  openExportStems() { return openExportDialog({ store, app, tab: 'stems' }); },
+  openExportSelectedStems() {
+    const ids = (store.selection.trackIds && store.selection.trackIds.length)
+      ? store.selection.trackIds
+      : (store.selection.trackId ? [store.selection.trackId] : []);
+    return openExportDialog({ store, app, tab: 'stems', selectedTrackIds: ids });
+  },
   voiceCommand(text) { return voiceUI ? voiceUI.submit(text) : null; },
   openPluginEditor(insertId) {
     if (hostBridge) hostBridge.openPluginEditor(insertId);

@@ -323,7 +323,7 @@ export const DEFAULT_SHORTCUTS = {
   viewArrange: 'F1', toggleEditor: 'F2', mix: 'F3', toggleInspector: 'F4', toggleBrowser: 'F5', viewRouting: 'F6', viewMaster: 'F7', viewAnalysis: 'F8',
   viewMix: 'shift+F3', zoomIn: '+', zoomOut: '-', zoomFit: 'mod+shift+f', secondScreen: 'mod+alt+w',
   // File & setup
-  save: 'mod+s', openProject: 'mod+o', newProject: 'mod+n', exportMix: 'mod+e', projectManager: 'mod+alt+shift+p',
+  save: 'mod+s', openProject: 'mod+o', newProject: 'mod+n', exportMix: 'mod+e', exportStems: 'mod+shift+alt+e', projectManager: 'mod+alt+shift+p',
   audioSettings: 'mod+,', ioSettings: 'mod+alt+i', tuning: 'mod+alt+t', voice: 'mod+k', shortcuts: 'mod+alt+k',
 };
 

@@ -12,13 +12,15 @@ function writeString(view, offset, text) {
  * @param {16|24|32} bitDepth 32 = IEEE float
  * @returns {Uint8Array}
  */
-export function encodeWav(channels, sampleRate, bitDepth = 24) {
+export function encodeWav(channels, sampleRate, bitDepth = 24, options = {}) {
   const channelCount = channels.length;
   const frames = channels[0].length;
   const bytesPerSample = bitDepth / 8;
   const dataBytes = frames * channelCount * bytesPerSample;
   const buffer = new ArrayBuffer(44 + dataBytes);
   const view = new DataView(buffer);
+  const dither = !!options.dither && bitDepth !== 32;
+  const lsb = bitDepth === 16 ? 2 / 65536 : 2 / 16777216;
 
   writeString(view, 0, 'RIFF');
   view.setUint32(4, 36 + dataBytes, true);
@@ -40,6 +42,7 @@ export function encodeWav(channels, sampleRate, bitDepth = 24) {
     for (let c = 0; c < channelCount; c++) {
       let s = channels[c][frame];
       if (!Number.isFinite(s)) s = 0;
+      if (dither) s += (Math.random() - Math.random()) * 0.5 * lsb;
       if (bitDepth === 32) {
         view.setFloat32(offset, s, true);
         offset += 4;

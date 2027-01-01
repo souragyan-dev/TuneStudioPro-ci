@@ -119,8 +119,13 @@ function buildMenus() {
         ['Open project…', command('openProject')],
         ['Save project', command('save')],
         '-',
-        ['Export mixdown…', command('exportMix')],
-        ['Session & delivery bundle…', command('splitter')],
+        ['Export', [
+          ['Export Mixdown…', command('exportMix')],
+          ['Export Stems…', command('exportStems')],
+          ['Export Selected Tracks as Stems…', command('exportSelectedStems')],
+          '-',
+          ['Session & delivery bundle…', command('splitter')],
+        ]],
         ['Project manager…', command('projectManager')],
         ['Cloud, review link & library…', command('cloud')],
         '-',
@@ -328,7 +333,7 @@ export function createMenuBar({ store, engine = null, app }) {
     openId = menu.id;
     button.classList.add('open');
     const items = typeof menu.items === 'function' ? menu.items(ctx) : menu.items;
-    popup = buildMenuElement(items, close);
+    popup = buildMenuElement(items, close, ctx);
     popup.classList.add('menu-popup-root');
     popup.style.zIndex = '350';
     popup.style.minWidth = '220px';

@@ -1880,3 +1880,28 @@ body.dm-body {
 .strip-io-select { width: 100%; height: 19px; font-size: 9px; padding: 0 2px; background: #0f1216; border: 1px solid var(--line); border-radius: 3px; color: var(--text-dim); }
 .mixer-addtrack { align-self: flex-start; margin: 10px 8px; writing-mode: vertical-rl; height: 96px; letter-spacing: 0.05em; }
 .insert-slot.empty .insert-name { font-size: 9.5px; }
+
+
+/* ── Export Mixdown / Export Stems dialog ─────────────────────────────── */
+.ex-panel { display: flex; flex-direction: column; gap: 4px; }
+.ex-section-title { font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-faint); margin: 8px 0 3px; }
+.ex-row { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; align-items: end; }
+.ex-grid .ex-row { flex-direction: column; align-items: stretch; gap: 3px; }
+.ex-label { width: 94px; flex: none; font-size: 10.5px; color: var(--text-dim); }
+.ex-grid .ex-label { width: auto; }
+.ex-select { flex: 1; min-width: 0; height: 26px; font-size: 11px; }
+.ex-small { width: 78px; flex: none; height: 26px; font-size: 11px; }
+.ex-hint { font-size: 10px; color: var(--text-faint); }
+.ex-check { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+.ex-summary { margin-top: 8px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: #101216; font-size: 10.5px; color: var(--text-faint); }
+.ex-tracks { margin-bottom: 4px; }
+.ex-track-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 3px; max-height: 150px; overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: #101216; }
+.ex-track-row { display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 4px; font-size: 11px; color: var(--text-dim); }
+.ex-track-row:hover { background: rgba(255, 255, 255, 0.04); }
+.ex-track-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.ex-track-kind { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.ex-result { margin-top: 8px; padding: 8px; border: 1px solid rgba(111, 210, 140, 0.35); border-radius: 7px; background: rgba(111, 210, 140, 0.06); }
+.ex-result-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 11px; color: var(--text); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.ex-result-row:last-of-type { border-bottom: none; }
+.dialog .ex-panel + .ex-panel { margin-top: 4px; }

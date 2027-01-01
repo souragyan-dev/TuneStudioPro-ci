@@ -10,7 +10,7 @@ export function closePopupMenu() {
   if (cleanup) { cleanup(); cleanup = null; }
 }
 
-function buildItems(items, onClose) {
+function buildItems(items, onClose, arg = undefined) {
   const menu = el('div', { class: 'menu-popup popup-sub', role: 'menu' });
   for (const item of items) {
     if (item == null || item === '-') {
@@ -26,7 +26,7 @@ function buildItems(items, onClose) {
           event.stopPropagation();
           if (item.disabled) return;
           onClose();
-          item.handler?.(event);
+          item.handler?.(arg, event);
         },
       }, el('span', { class: 'menu-check' }, item.checked ? '✓' : ''), item.label));
       continue;
@@ -35,7 +35,7 @@ function buildItems(items, onClose) {
     if (typeof action === 'function') {
       menu.append(el('button', {
         class: 'menu-item', role: 'menuitem',
-        onclick: (event) => { event.stopPropagation(); onClose(); action(event); },
+        onclick: (event) => { event.stopPropagation(); onClose(); action(arg, event); },
       }, label));
     } else if (Array.isArray(action)) {
       const row = el('div', { class: 'menu-sub-wrap' });
@@ -45,13 +45,12 @@ function buildItems(items, onClose) {
         for (const other of row.parentElement?.querySelectorAll('.menu-sub-wrap.open') || []) other.classList.remove('open');
         row.classList.add('open');
         if (sub) sub.remove();
-        sub = buildItems(action, onClose);
+        sub = buildItems(action, onClose, arg);
         sub.classList.add('popup-submenu');
         row.append(sub);
         const rect = button.getBoundingClientRect();
         const subRect = sub.getBoundingClientRect();
         if (rect.right + subRect.width > window.innerWidth - 6) sub.style.left = 'auto';
-        // keep inside viewport vertically
         if (rect.top + subRect.height > window.innerHeight - 6) sub.style.top = `${Math.max(-subRect.height + rect.height, window.innerHeight - rect.top - subRect.height - 6)}px`;
       };
       button.addEventListener('pointerenter', openSub);
@@ -63,8 +62,8 @@ function buildItems(items, onClose) {
   return menu;
 }
 
-export function buildMenuElement(items, onClose) {
-  return buildItems(items, onClose);
+export function buildMenuElement(items, onClose, arg = undefined) {
+  return buildItems(items, onClose, arg);
 }
 
 export function openPopupMenu({ items, anchor = null, x = null, y = null, minWidth = 210 }) {
