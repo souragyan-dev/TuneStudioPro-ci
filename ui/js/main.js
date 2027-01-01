@@ -48,6 +48,7 @@ import { createAnalysisView } from './ui/analysisview.js';
 import { createRoutingView } from './ui/routing.js';
 import { createSessionBridge } from './sessionbridge.js';
 import { createMultiWindow } from './multiwindow.js';
+import { applySavedAppearance } from './theme.js';
 import * as actions from './actions.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -832,6 +833,7 @@ async function offerRecovery() {
 }
 
 async function main() {
+  applySavedAppearance();
   applyPanels();
   await buildDemoProject();
 

@@ -1942,7 +1942,42 @@ body.dm-body {
 .pref-tab:hover { color: var(--text); }
 .pref-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); border-color: transparent; }
 .pref-device-list { display: flex; flex-direction: column; }
-[data-theme="light"] { filter: invert(0.88) hue-rotate(180deg); }
+
+/* ── Preferences window: Studio One top tabs + General sub-tabs ─────────── */
+.pref-shell { display: flex; flex-direction: column; gap: 10px; min-height: 380px; }
+.pref-top { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #101216; }
+.pref-top-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 4px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.pref-top-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+.pref-top-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); }
+.pref-ico { width: 28px; height: 28px; flex: none; }
+.pref-top-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; text-align: center; }
+.pref-content { display: flex; flex-direction: column; min-height: 0; }
+.pref-page { display: flex; flex-direction: column; gap: 8px; max-height: 54vh; overflow: auto; padding: 2px; }
+.pref-group { border: 1px solid var(--line-soft); border-radius: 7px; background: #15181d; overflow: hidden; }
+.pref-group-title { text-align: center; padding: 7px 10px; font-size: 12px; font-weight: 600; color: var(--text); background: #1b1f25; border-bottom: 1px solid var(--line-soft); }
+.pref-group-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.pref-slider-row { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text); }
+.pref-slider-label { width: 86px; flex: none; }
+.pref-slider { flex: 1; min-width: 0; height: 16px; accent-color: var(--amber); }
+.pref-slider.hue { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 3px; border: 1px solid var(--line); background: linear-gradient(90deg, #0037ff, #00d9ff, #00ff5e, #eaff00, #ff3b00, #ff00d4, #7a00ff, #0037ff); }
+.pref-slider.hue::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 18px; border-radius: 2px; background: #f2f2f2; border: 1px solid #000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); cursor: ew-resize; }
+.pref-slider.hue::-moz-range-thumb { width: 8px; height: 18px; border-radius: 2px; background: #f2f2f2; border: 1px solid #000; }
+.pref-num-wrap { display: flex; align-items: center; justify-content: flex-end; gap: 2px; width: 68px; flex: none; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: #0f1216; }
+.pref-num-wrap input { width: 100%; min-width: 0; border: none; outline: none; background: transparent; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--text); -moz-appearance: textfield; appearance: textfield; }
+.pref-num-wrap input::-webkit-outer-spin-button, .pref-num-wrap input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pref-num-unit { flex: none; font-size: 10.5px; color: var(--text-faint); }
+.pref-radio-row { display: flex; align-items: center; gap: 18px; padding: 2px 0; font-size: 11.5px; color: var(--text); flex-wrap: wrap; }
+.pref-radio { display: flex; align-items: center; gap: 5px; color: var(--text-dim); cursor: pointer; }
+.pref-radio input { accent-color: var(--amber); margin: 0; }
+.pref-preset-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+.pref-preset-group { display: flex; gap: 8px; }
+.pref-footer { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pref-footer-group { display: flex; gap: 8px; }
+
+/* ── Appearance filters: Arrangement, Plug-In windows and Score ─────────── */
+#arrange .tl, #arrange .headers { filter: var(--arrange-filter, none); }
+.pw-dialog { filter: var(--plugin-extra-filter, none); }
+.score-wrap canvas { filter: var(--score-extra-filter, none); }
 
 /* ── Hide / Show overlay (Tune Studio app menu) ───────────────────────── */
 .app-hidden-overlay {

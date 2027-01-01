@@ -7,6 +7,7 @@ import { el } from './controls.js';
 import { createMixerUI } from './ui/mixer.js';
 import { openTrackStyleMenu } from './ui/trackstyle.js';
 import { SESSION_CHANNEL } from './sessionbridge.js';
+import { applySavedAppearance } from './theme.js';
 
 class RemoteStore {
   constructor() {
@@ -75,6 +76,7 @@ class RemoteStore {
 }
 
 export function startDetachedMixer() {
+  applySavedAppearance();
   const remote = new RemoteStore();
   const remoteEngine = {
     ready: true,
