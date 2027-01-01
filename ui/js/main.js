@@ -21,6 +21,7 @@ import { openControllerDialog } from './ui/controllerdialog.js';
 import { openCloudDialog } from './ui/clouddialog.js';
 import { openMidiToolsDialog } from './ui/miditools.js';
 import { openVocalToolsDialog } from './ui/vocaltools.js';
+import { openShortcutsDialog } from './ui/shortcuts.js';
 import { createMenuBar } from './ui/menubar.js';
 import {
   saveProjectBundle, openProjectBundle, writeAutosave, readAutosave, restoreAutosaveMedia, clearAutosave,
@@ -370,7 +371,8 @@ const app = {
   openAudioSettings() { openAudioSettingsDialog({ store, engine, hostBridge }); },
   openSession() { openSessionDialog({ store, hostBridge, app, engine }); },
   openTuning() { openTuningDialog({ store, engine }); },
-  openProjectManager() { openProjectManagerDialog({ store, engine }); },
+  openShortcuts() { openShortcutsDialog({ store, engine, app }); },
+  openProjectManager() { openProjectManagerDialog({ store, engine, app }); },
   openSurround() { openSurroundDialog({ store }); },
   openControllers() { openControllerDialog({ store, app }); },
   openCloud() { openCloudDialog({ store }); },
@@ -588,7 +590,7 @@ async function main() {
   masteringUI = createMasteringView({ store, engine, app });
   analysisUI = createAnalysisView({ store, engine, app });
   routingUI = createRoutingView({ store, engine, app });
-  createKeys({ store, app });
+  createKeys({ store, engine, app });
   installNoteCapture();
   voiceUI = createVoiceUI({ store, engine, app });
   videoPanel = createVideoPanel({ store, engine });

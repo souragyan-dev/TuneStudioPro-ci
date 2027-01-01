@@ -256,6 +256,15 @@ export const TRACK_ICONS = [
      <g fill="#fff" opacity="0.45"><circle cx="16.9" cy="21.9" r="0.6"/><circle cx="20.9" cy="17.9" r="0.6"/><circle cx="26.1" cy="17.9" r="0.6"/><circle cx="30.1" cy="21.9" r="0.6"/><circle cx="23.5" cy="29.9" r="0.6"/></g>
      <path d="M12 14c3-4.6 8-7 13-6.6" stroke="#fff" stroke-width="1.1" fill="none" opacity="0.32" stroke-linecap="round"/>` },
 
+  { id: 'folder', label: 'Folder bus', group: 'global', art:
+    `<path d="M5.4 12.6c0-1.5 1.2-2.6 2.6-2.6h10.6l3.2 3.4h14.2c1.4 0 2.6 1.1 2.6 2.6v14.4c0 1.5-1.2 2.6-2.6 2.6H8c-1.4 0-2.6-1.1-2.6-2.6V12.6z" fill="url(#t-brass)" stroke="#5a3b0f" stroke-width="0.9"/>
+     <path d="M6.6 18.4h34.8v4.2H6.6z" fill="#ffffff" opacity="0.16"/>
+     <rect x="7.6" y="24.2" width="32.8" height="10.2" rx="2.4" fill="#1b1f25" opacity="0.55"/>
+     <g fill="url(#t-chrome)"><circle cx="13.4" cy="29.3" r="2.2"/><circle cx="20.2" cy="29.3" r="2.2"/><circle cx="27" cy="29.3" r="2.2"/></g>
+     <circle cx="36.2" cy="29.3" r="3.1" fill="url(#t-brass)" stroke="#5a3b0f" stroke-width="0.7"/>
+     <circle cx="36.2" cy="29.3" r="1.4" fill="#fff3c0" opacity="0.6"/>
+     <path d="M9.2 13.4c.4-1 1.2-1.6 2.2-1.6h10.2" stroke="#fff" stroke-width="0.9" fill="none" opacity="0.28" stroke-linecap="round"/>` },
+
   { id: 'bus', label: 'Bus', group: 'global', art:
     `<rect x="4" y="8" width="40" height="32" rx="7" fill="url(#t-glass)" stroke="#3a4049" stroke-width="0.9"/>
      <g fill="url(#t-chrome)"><circle cx="11" cy="16" r="2.8"/><circle cx="11" cy="24" r="2.8"/><circle cx="11" cy="32" r="2.8"/></g>
@@ -503,7 +512,9 @@ export function inferTrackIcon(track) {
     [['midi', 'میدی'], 'midi'],
     [['fx', 'effect', 'افکت'], 'fx'],
     [['bus', 'group'], 'bus'],
+    [['folder', 'stack'], 'folder'],
   ];
+  if (track.kind === 'group') return 'folder';
   for (const [needles, id] of rules) {
     if (needles.some((needle) => name.includes(needle))) return id;
   }

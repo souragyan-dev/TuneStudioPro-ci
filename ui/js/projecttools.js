@@ -297,7 +297,7 @@ const SHORTCUT_KEY = 'tune.shortcuts.v1';
 export const DEFAULT_SHORTCUTS = {
   play: 'Space', record: 'r', loop: 'l', split: 's', duplicate: 'd', delete: 'Delete',
   mute: 'm', save: 'mod+s', undo: 'mod+z', redo: 'mod+shift+z', voice: 'mod+k', mix: 'F3',
-  zoomIn: '+', zoomOut: '-', start: 'Home',
+  zoomIn: '+', zoomOut: '-', start: 'Home', shortcuts: 'mod+alt+k', folderBus: 'mod+alt+f',
 };
 
 export function loadShortcuts() {

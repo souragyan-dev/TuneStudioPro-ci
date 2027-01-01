@@ -6,13 +6,13 @@ import { el, openDialog, toast, promptDialog } from '../controls.js';
 import * as actions from '../actions.js';
 import * as tools from '../projecttools.js';
 import { barTicks, TICKS_PER_QUARTER, ticksToSamples } from '../store.js';
+import { openShortcutsDialog } from './shortcuts.js';
 
-export function openProjectManagerDialog({ store, engine }) {
+export function openProjectManagerDialog({ store, engine, app }) {
   const body = el('div');
   let grooveTemplate = 'swing16';
   let grooveStrength = 0.75;
   let groupSelection = new Set();
-  let shortcuts = tools.loadShortcuts();
   let groupsRefresh = null;
 
   const render = () => {
@@ -198,30 +198,16 @@ export function openProjectManagerDialog({ store, engine }) {
       ...report.missing.slice(0, 6).map((item) => el('div', { class: 'hint-text' }, `Missing: ${item.trackName} › ${item.clipName} (${item.source})`)),
     );
 
-    // ── shortcuts ─────────────────────────────────────────────────────────
-    const shortcutInputs = new Map();
-    const shortcutGrid = el('div', { class: 'insp-grid', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '4px', marginTop: '4px' } });
-    for (const id of Object.keys(tools.DEFAULT_SHORTCUTS)) {
-      const input = el('input', {
-        class: 'input', value: shortcuts[id] || '', placeholder: 'unassigned',
-        onchange: (e) => { shortcuts = { ...shortcuts, [id]: e.target.value.trim() }; },
-      });
-      shortcutInputs.set(id, input);
-      shortcutGrid.append(el('div', { style: { display: 'flex', alignItems: 'center', gap: '4px' } },
-        el('span', { class: 'mini-label', style: { flex: '1' } }, id), input));
-    }
+    // ── shortcuts & macros ────────────────────────────────────────────────
     const shortcutsSection = el('div', {},
-      el('div', { class: 'mini-label', style: { marginTop: '10px' } }, 'Keyboard shortcuts'),
-      shortcutGrid,
-      el('div', { class: 'insp-row', style: { marginTop: '4px' } },
+      el('div', { class: 'mini-label', style: { marginTop: '10px' } }, 'Keyboard shortcuts & macros'),
+      el('div', { class: 'hint-text' },
+        'Every command and macro can be rebound, and a macro runs a whole sequence of commands from one key (for example folder bus from the selected tracks).'),
+      el('div', { class: 'insp-row', style: { marginTop: '6px' } },
         el('button', {
           class: 'btn sm active',
-          onclick: () => { tools.saveShortcuts(shortcuts); toast('Shortcuts saved'); },
-        }, 'Save shortcuts'),
-        el('button', {
-          class: 'btn sm',
-          onclick: () => { tools.saveShortcuts(tools.DEFAULT_SHORTCUTS); shortcuts = tools.loadShortcuts(); render(); toast('Shortcuts reset'); },
-        }, 'Reset defaults'),
+          onclick: () => openShortcutsDialog({ store, engine, app }),
+        }, 'Open Shortcuts & Macros…'),
       ),
     );
 

@@ -11,18 +11,54 @@ import {
 import { separateStems, analyzeMedia, transcribeDrums, NOTE_NAMES } from './analysis.js';
 
 export function addTrack(store, name = null, kind = 'audio') {
+  const resolvedKind = kind === 'folder' ? 'group' : kind;
   const index = store.project.tracks.length;
-  const labels = { bus: 'Bus', fx: 'FX', vca: 'VCA', instrument: 'Instrument' };
-  const track = createTrack(index, name || (labels[kind] ? `${labels[kind]} ${index + 1}` : null));
-  track.kind = kind;
-  if (labels[kind]) track.icon = kind === 'vca' ? 'fx' : kind === 'instrument' ? 'synth' : 'bus';
-  if (kind === 'instrument') {
+  const labels = { bus: 'Bus', fx: 'FX', vca: 'VCA', instrument: 'Instrument', group: 'Folder' };
+  const track = createTrack(index, name || (labels[resolvedKind] ? `${labels[resolvedKind]} ${index + 1}` : null));
+  track.kind = resolvedKind;
+  if (labels[resolvedKind]) {
+    track.icon = resolvedKind === 'vca' ? 'fx' : resolvedKind === 'instrument' ? 'synth' : resolvedKind === 'group' ? 'folder' : 'bus';
+  }
+  if (resolvedKind === 'instrument') {
     track.instrument = { type: 'synth', wave: 'tri', attack: 0.01, sustain: 0.65, release: 0.3, detune: 0.004, level: 0.2 };
     track.notes = [];
   }
-  store.do(kind === 'audio' ? 'Add track' : `Add ${kind === 'instrument' ? 'instrument track' : kind.toUpperCase()}`, (draft) => { draft.tracks.push(track); });
+  const label = resolvedKind === 'audio' ? 'Add track' : `Add ${resolvedKind === 'instrument' ? 'instrument track' : resolvedKind === 'group' ? 'folder bus' : resolvedKind.toUpperCase()}`;
+  store.do(label, (draft) => { draft.tracks.push(track); });
   store.selectTrack(track.id);
   return track;
+}
+
+/**
+ * Logic-style Summing Stack: wraps the selected tracks in a Folder bus. The
+ * folder track is inserted above the first selected track, every selected
+ * track is routed to it, and the folder becomes their bus (fader, inserts and
+ * metering exactly like a bus track). One undo step.
+ */
+export function createFolderFromTracks(store, trackIds = null, folderName = null) {
+  const project = store.project;
+  const requested = trackIds && trackIds.length
+    ? trackIds
+    : ((store.selection.trackIds && store.selection.trackIds.length) ? store.selection.trackIds : [store.selection.trackId]);
+  const wanted = new Set(requested.filter(Boolean));
+  const members = project.tracks.filter((t) => wanted.has(t.id) && t.kind !== 'group' && t.kind !== 'vca' && t.kind !== 'bus' && t.kind !== 'fx');
+  if (!members.length) return null;
+
+  const existingFolders = project.tracks.filter((t) => t.kind === 'group').length;
+  const firstIndex = Math.min(...members.map((t) => project.tracks.indexOf(t)));
+  const folder = createTrack(project.tracks.length, folderName || `Folder ${existingFolders + 1}`);
+  folder.kind = 'group';
+  folder.icon = 'folder';
+  folder.color = members[0].color || folder.color;
+  const memberIds = new Set(members.map((t) => t.id));
+  store.do('Folder tracks into bus', (draft) => {
+    draft.tracks.splice(firstIndex, 0, folder);
+    for (const track of draft.tracks) {
+      if (memberIds.has(track.id)) track.outputBus = folder.id;
+    }
+  });
+  store.selectTrack(folder.id);
+  return folder;
 }
 
 export function deleteTrack(store, trackId) {

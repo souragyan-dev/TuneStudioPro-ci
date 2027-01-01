@@ -1646,3 +1646,57 @@ html, body { font-size: 12px; }
   .tb-row.sub .spacer { flex: 1 0 6px; }
   .tb-row.sub .proj-name { display: none; }
 }
+
+
+/* ── Shortcuts & Macros dialog ─────────────────────────────────────────── */
+.sc-body { display: flex; flex-direction: column; gap: 8px; max-height: 68vh; overflow: auto; padding-right: 2px; }
+.sc-search { width: 100%; }
+.sc-list {
+  display: flex; flex-direction: column; gap: 1px; padding: 6px;
+  max-height: 300px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 8px; background: #101216;
+}
+.sc-group-title {
+  margin: 8px 4px 3px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--text-faint);
+}
+.sc-group-title:first-child { margin-top: 2px; }
+.sc-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; }
+.sc-row:hover { background: rgba(255, 255, 255, 0.04); }
+.sc-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sc-row-label { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-row-hint { font-size: 10px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-key { min-width: 108px; justify-content: center; font-family: var(--mono); font-size: 10.5px; }
+.sc-key.recording {
+  color: #1b1408; background: linear-gradient(180deg, #f4c26b, #d7a04a);
+  border-color: #f4c26b; box-shadow: 0 0 0 2px rgba(244, 194, 107, 0.25);
+}
+.sc-clear { width: 24px; padding: 0; flex: none; }
+.sc-clear-space { width: 24px; flex: none; }
+.sc-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.sc-macros { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sc-message { color: var(--text-dim); }
+.sc-macro-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px;
+  border: 1px solid var(--line-soft); border-radius: 8px; background: #121519;
+}
+.sc-macro-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sc-macro-name { font-size: 12px; color: var(--text); font-weight: 600; }
+.sc-macro-steps { font-size: 10.5px; color: var(--text-dim); line-height: 1.5; }
+.sc-macro-meta { font-size: 10px; color: var(--text-faint); line-height: 1.5; }
+.sc-macro-actions { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.macro-editor {
+  display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 10px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: #14171c;
+}
+.macro-steps { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.macro-step { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; background: #0e1013; border: 1px solid var(--line-soft); }
+.macro-step-index { width: 18px; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); }
+.macro-step-label { flex: 1; font-size: 11.5px; color: var(--text-dim); }
+
+/* ── Folder bus tracks & Add Track menu ────────────────────────────────── */
+.track-head.kind-group { box-shadow: inset 3px 0 0 rgba(244, 194, 107, 0.55); }
+.lane.lane-group { background: rgba(244, 194, 107, 0.035); }
+.add-track-menu .menu-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 10px; }
+.add-track-label { font-size: 12px; color: var(--text); }
+.add-track-hint { font-size: 10px; color: var(--text-faint); }

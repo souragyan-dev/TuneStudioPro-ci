@@ -183,7 +183,7 @@ export class Store {
     this.project = createProject();
     this.undoTree = new UndoTree(this.project, 'New project');
     this.listeners = new Map();
-    this.selection = { clipIds: [], trackId: null, insertIndex: null };
+    this.selection = { clipIds: [], trackId: null, trackIds: [], insertIndex: null };
     this.view = 'arrange';
     this.panels = { browser: true, inspector: true, editor: true };
     this.editorTab = 'clip';
@@ -226,7 +226,7 @@ export class Store {
   replaceProject(project, label = 'Open project') {
     this.project = project;
     this.undoTree = new UndoTree(project, label);
-    this.selection = { clipIds: [], trackId: project.tracks[0]?.id ?? null, insertIndex: null };
+    this.selection = { clipIds: [], trackId: project.tracks[0]?.id ?? null, trackIds: project.tracks[0] ? [project.tracks[0].id] : [], insertIndex: null };
     this.transport.positionSample = 0;
     this.dirty = false;
     this.emit('project', { label });
@@ -261,24 +261,56 @@ export class Store {
     const clips = new Set();
     for (const t of this.project.tracks) for (const c of t.clips) clips.add(c.id);
     this.selection.clipIds = this.selection.clipIds.filter((id) => clips.has(id));
-    if (!this.project.tracks.some((t) => t.id === this.selection.trackId)) {
+    const trackIds = new Set(this.project.tracks.map((t) => t.id));
+    this.selection.trackIds = (this.selection.trackIds || []).filter((id) => trackIds.has(id));
+    if (!trackIds.has(this.selection.trackId)) {
       this.selection.trackId = this.project.tracks[0]?.id ?? null;
     }
+    if (this.selection.trackId && !this.selection.trackIds.includes(this.selection.trackId)) {
+      this.selection.trackIds = [this.selection.trackId];
+    }
+    if (!this.selection.trackId) this.selection.trackIds = [];
     this.emit('selection');
   }
 
   // selection helpers
-  selectTrack(trackId) {
-    this.selection = { ...this.selection, trackId, clipIds: [], insertIndex: null };
+  selectTrack(trackId, additive = false) {
+    if (additive && trackId) {
+      const current = this.selection.trackIds || [];
+      if (current.includes(trackId)) {
+        if (current.length > 1) {
+          const next = current.filter((id) => id !== trackId);
+          const primary = next.includes(this.selection.trackId) ? this.selection.trackId : next[next.length - 1];
+          this.selection = { ...this.selection, trackId: primary, trackIds: next, clipIds: [], insertIndex: null };
+        }
+      } else {
+        this.selection = { ...this.selection, trackId, trackIds: [...current, trackId], clipIds: [], insertIndex: null };
+      }
+    } else {
+      this.selection = { ...this.selection, trackId, trackIds: trackId ? [trackId] : [], clipIds: [], insertIndex: null };
+    }
     this.emit('selection');
+  }
+
+  isTrackSelected(trackId) {
+    return (this.selection.trackIds || []).includes(trackId);
+  }
+
+  selectedTracks() {
+    const ids = (this.selection.trackIds && this.selection.trackIds.length)
+      ? this.selection.trackIds
+      : (this.selection.trackId ? [this.selection.trackId] : []);
+    return this.project.tracks.filter((t) => ids.includes(t.id));
   }
 
   selectClips(clipIds, additive = false) {
     const ids = additive ? [...new Set([...this.selection.clipIds, ...clipIds])] : [...clipIds];
     const track = this.findClip(ids[0]);
+    const trackId = track ? track.track.id : this.selection.trackId;
     this.selection = {
       clipIds: ids,
-      trackId: track ? track.track.id : this.selection.trackId,
+      trackId,
+      trackIds: trackId ? [trackId] : [],
       insertIndex: null,
     };
     this.emit('selection');

@@ -717,7 +717,7 @@ export class Mixer {
       vcaId: track.vcaId || null,
       delayMs: Math.max(0, Math.min(500, Number(track.delayMs) || 0)),
       sidechainId: track.sidechainId || null,
-      isBusLike: track.kind === 'bus' || track.kind === 'fx',
+      isBusLike: track.kind === 'bus' || track.kind === 'fx' || track.kind === 'group',
       isVca: track.kind === 'vca',
       busId: null,
       vcaGain: 1,

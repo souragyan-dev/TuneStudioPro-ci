@@ -10,8 +10,9 @@ import { mediaRegistry } from '../media.js';
 import { createTrackIcon, inferTrackIcon, shade, hexToRgba } from '../icons.js';
 import { openTrackStyleMenu } from './trackstyle.js';
 import {
-  addClipFromMedia, addTrack, updateTrack, deleteTrack, splitAtPlayhead, deleteSelectedClips,
+  addClipFromMedia, updateTrack, deleteTrack, splitAtPlayhead, deleteSelectedClips,
 } from '../actions.js';
+import { openAddTrackMenu } from './addtrack.js';
 
 let rowHeightCache = 0;
 function rowHeight() {
@@ -114,7 +115,7 @@ export function createTimeline({ store, engine, app }) {
   function renderHeaders(project) {
     headersInner.replaceChildren();
     project.tracks.forEach((track, index) => {
-      const selected = store.selection.trackId === track.id;
+      const selected = store.isTrackSelected(track.id);
       const thumbs = [
         ['M', 'mute', track.mute, () => updateTrack(store, track.id, { mute: !track.mute }, track.mute ? 'Unmute' : 'Mute')],
         ['S', 'solo', track.solo, () => updateTrack(store, track.id, { solo: !track.solo }, track.solo ? 'Unsolo' : 'Solo')],
@@ -128,11 +129,16 @@ export function createTimeline({ store, engine, app }) {
         class: 'th-icon', title: 'Track icon — click to choose',
         onclick: (e) => { e.stopPropagation(); openTrackStyleMenu({ store, trackId: track.id, anchor: iconBtn, focus: 'icon' }); },
       }, createTrackIcon(track.icon || inferTrackIcon(track), track.color, 30));
+      const kindTag = track.kind === 'instrument' ? ' · INST'
+        : track.kind === 'group' ? ' · FOLDER'
+          : track.kind === 'bus' ? ' · BUS'
+            : track.kind === 'fx' ? ' · FX'
+              : track.kind === 'vca' ? ' · VCA' : '';
       const head = el('div', {
-        class: `track-head${selected ? ' selected' : ''}`,
+        class: `track-head${selected ? ' selected' : ''} kind-${track.kind || 'audio'}`,
         dataset: { trackId: track.id },
         style: { '--track-tint': hexToRgba(track.color, 0.09), '--track-tint-strong': hexToRgba(track.color, 0.2) },
-        onclick: () => store.selectTrack(track.id),
+        onclick: (event) => store.selectTrack(track.id, event.metaKey || event.ctrlKey || event.shiftKey),
       },
       colorBtn,
       el('div', { class: 'th-top' },
@@ -149,7 +155,7 @@ export function createTimeline({ store, engine, app }) {
         }, track.name),
       ),
       el('div', { class: 'th-meta' },
-        `${fmtDb(track.volumeDb)} dB · ${fmtPan(track.pan)}${track.kind === 'instrument' ? ' · INST' : ''}`),
+        `${fmtDb(track.volumeDb)} dB · ${fmtPan(track.pan)}${kindTag}`),
       el('div', { class: 'th-btns' },
         thumbs.map(([label, kind, on, fn]) => el('button', {
           class: `th-btn ${kind}${on ? ' on' : ''}`,
@@ -160,9 +166,12 @@ export function createTimeline({ store, engine, app }) {
       headersInner.append(head);
     });
 
-    headersInner.append(el('div', { style: { padding: '8px' } },
-      el('button', { class: 'btn sm', style: { width: '100%' }, title: 'Add a new audio track', onclick: () => addTrack(store) }, '+ Add track'),
-    ));
+    const addTrackBtn = el('button', { class: 'btn sm add-track-btn', style: { width: '100%' }, title: 'Add a track — audio, instrument, folder bus, bus, FX or VCA' }, '+ Add track');
+    addTrackBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openAddTrackMenu({ store, anchor: addTrackBtn });
+    });
+    headersInner.append(el('div', { style: { padding: '8px' } }, addTrackBtn));
   }
 
   function renderRuler(project) {
@@ -258,8 +267,8 @@ export function createTimeline({ store, engine, app }) {
     lanesHolder.style.height = `${project.tracks.length * rowHeight()}px`;
 
     for (const track of project.tracks) {
-      const selected = store.selection.trackId === track.id;
-      const lane = el('div', { class: `lane${selected ? ' selected' : ''}`, dataset: { trackId: track.id } });
+      const selected = store.isTrackSelected(track.id);
+      const lane = el('div', { class: `lane${selected ? ' selected' : ''} lane-${track.kind || 'audio'}`, dataset: { trackId: track.id } });
       if (track.showLanes) {
         for (let i = 1; i < 4; i++) {
           lane.append(el('div', { class: 'take-lane', style: { top: `${4 + (i * (rowHeight() - 10)) / 4}px` } }));
@@ -453,10 +462,10 @@ export function createTimeline({ store, engine, app }) {
       node.classList.toggle('selected', store.selection.clipIds.includes(node.dataset.clipId));
     }
     for (const node of lanesHolder.querySelectorAll('.lane')) {
-      node.classList.toggle('selected', node.dataset.trackId === store.selection.trackId);
+      node.classList.toggle('selected', store.isTrackSelected(node.dataset.trackId));
     }
     for (const node of headersInner.querySelectorAll('.track-head')) {
-      node.classList.toggle('selected', node.dataset.trackId === store.selection.trackId);
+      node.classList.toggle('selected', store.isTrackSelected(node.dataset.trackId));
     }
   }
 

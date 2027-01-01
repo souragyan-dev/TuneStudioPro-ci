@@ -31,9 +31,9 @@ export function createRoutingView({ store, engine }) {
     host.replaceChildren();
     const project = store.project;
     const tracks = project.tracks;
-    const buses = tracks.filter((t) => t.kind === 'bus' || t.kind === 'fx');
+    const buses = tracks.filter((t) => t.kind === 'bus' || t.kind === 'fx' || t.kind === 'group');
     const vcas = tracks.filter((t) => t.kind === 'vca');
-    const regular = tracks.filter((t) => t.kind !== 'bus' && t.kind !== 'fx' && t.kind !== 'vca');
+    const regular = tracks.filter((t) => t.kind !== 'bus' && t.kind !== 'fx' && t.kind !== 'group' && t.kind !== 'vca');
     const rowH = 60;
     const height = Math.max(360, regular.length * rowH + 140 + buses.length * 70);
     const width = 1020;
@@ -75,11 +75,12 @@ export function createRoutingView({ store, engine }) {
       group.addEventListener('click', () => store.selectTrack(bus.id));
       group.append(svg('rect', { x: 0, y: 0, width: 230, height: 54, rx: 7, class: 'route-node bus' }));
       group.append(svg('rect', { x: 0, y: 0, width: 5, height: 54, rx: 2, fill: bus.color || '#6fa8c9' }));
-      group.append(svg('text', { x: 14, y: 20, class: 'route-title' }, `${bus.kind === 'fx' ? 'FX' : 'Bus'} · ${bus.name}`.slice(0, 28)));
+      group.append(svg('text', { x: 14, y: 20, class: 'route-title' }, `${bus.kind === 'fx' ? 'FX' : bus.kind === 'group' ? 'Folder' : 'Bus'} · ${bus.name}`.slice(0, 28)));
       const inserts = (bus.inserts || []).map((p) => p.descriptor?.name || p.name || p.type).filter(Boolean);
       group.append(svg('text', { x: 14, y: 36, class: 'route-line' }, `${fmtDb(bus.volumeDb)} · ${inserts.length ? `INS: ${inserts.join(' › ')}`.slice(0, 30) : 'no inserts'}`));
+      const members = tracks.filter((t) => t.outputBus === bus.id).length;
       group.append(svg('text', { x: 14, y: 48, class: 'route-line faint' },
-        bus.kind === 'fx' ? 'Parallel FX return' : 'Sub-mix bus'));
+        bus.kind === 'fx' ? 'Parallel FX return' : bus.kind === 'group' ? `Folder bus · ${members} track${members === 1 ? '' : 's'}` : 'Sub-mix bus'));
       diagram.append(group);
       const busMidY = y + 27;
       diagram.append(svg('path', {

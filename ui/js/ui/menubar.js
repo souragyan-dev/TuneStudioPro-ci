@@ -37,11 +37,16 @@ const MENUS = [
     id: 'track', label: 'Track',
     items: [
       ['Add audio track', (ctx) => actions.addTrack(ctx.store)],
-      ['Add instrument track', (ctx) => actions.addTrack(ctx.store, null, 'instrument')],
+      ['Add instrument track', (ctx) => actions.addInstrumentTrack(ctx.store)],
+      ['Add folder bus', (ctx) => actions.addTrack(ctx.store, null, 'group')],
       ['Add bus', (ctx) => actions.addTrack(ctx.store, null, 'bus')],
       ['Add FX track', (ctx) => actions.addTrack(ctx.store, null, 'fx')],
       ['Add VCA', (ctx) => actions.addTrack(ctx.store, null, 'vca')],
       null,
+      ['Folder selected tracks into a bus', (ctx) => {
+        const folder = actions.createFolderFromTracks(ctx.store);
+        if (!folder) toast('Select one or more tracks to put in a folder');
+      }],
       ['Mute selected track', (ctx) => toggleTrack(ctx, 'mute')],
       ['Solo selected track', (ctx) => toggleTrack(ctx, 'solo')],
       ['Arm selected track', (ctx) => toggleTrack(ctx, 'armed')],
@@ -101,7 +106,7 @@ const MENUS = [
     items: [
       ['Audio settings…', (ctx) => ctx.app.openAudioSettings()],
       ['Tuning & microtonal…', (ctx) => ctx.app.openTuning()],
-      ['Keyboard shortcuts…', (ctx) => ctx.app.openProjectManager()],
+      ['Shortcuts & macros…', (ctx) => ctx.app.openShortcuts()],
       ['Controllers (MCU / OSC / EuCon)…', (ctx) => ctx.app.openControllers()],
       ['Network audio (Dante / AES67)…', (ctx) => ctx.app.openControllers()],
       ['Project manager…', (ctx) => ctx.app.openProjectManager()],

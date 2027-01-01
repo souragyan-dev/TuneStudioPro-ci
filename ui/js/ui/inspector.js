@@ -373,9 +373,9 @@ export function createInspector({ store, engine, app }) {
   /** Bus output, VCA, sidechain and track delay controls for a track. */
   function routingRows(track) {
     const project = store.project;
-    const buses = project.tracks.filter((t) => (t.kind === 'bus' || t.kind === 'fx') && t.id !== track.id);
+    const buses = project.tracks.filter((t) => (t.kind === 'bus' || t.kind === 'fx' || t.kind === 'group') && t.id !== track.id);
     const vcas = project.tracks.filter((t) => t.kind === 'vca' && t.id !== track.id);
-    const others = project.tracks.filter((t) => t.id !== track.id && t.kind !== 'vca' && t.kind !== 'bus' && t.kind !== 'fx');
+    const others = project.tracks.filter((t) => t.id !== track.id && t.kind !== 'vca' && t.kind !== 'bus' && t.kind !== 'fx' && t.kind !== 'group');
 
     const outputSelect = el('select', {
       class: 'input', style: { width: 'auto' },
@@ -383,7 +383,7 @@ export function createInspector({ store, engine, app }) {
     });
     outputSelect.append(el('option', { value: '' }, 'Master'));
     for (const bus of buses) {
-      const option = el('option', { value: bus.id }, `${bus.kind === 'fx' ? 'FX' : 'Bus'} · ${bus.name}`);
+      const option = el('option', { value: bus.id }, `${bus.kind === 'fx' ? 'FX' : bus.kind === 'group' ? 'Folder' : 'Bus'} · ${bus.name}`);
       if (bus.id === track.outputBus) option.selected = true;
       outputSelect.append(option);
     }
@@ -482,6 +482,7 @@ export function createInspector({ store, engine, app }) {
       ),
       el('div', { class: 'insp-row', style: { marginTop: '8px', flexWrap: 'wrap', gap: '6px' } },
         el('span', { class: 'mini-label' }, 'Add'),
+        el('button', { class: 'btn sm', title: 'Add a folder track that buses the selected tracks', onclick: () => actions.addTrack(store, null, 'group') }, '+ Folder'),
         el('button', { class: 'btn sm', title: 'Add a bus track (routing bus)', onclick: () => actions.addTrack(store, null, 'bus') }, '+ Bus'),
         el('button', { class: 'btn sm', title: 'Add an FX track (parallel processing)', onclick: () => actions.addTrack(store, null, 'fx') }, '+ FX'),
         el('button', { class: 'btn sm', title: 'Add a VCA track (group fader)', onclick: () => actions.addTrack(store, null, 'vca') }, '+ VCA'),
