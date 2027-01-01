@@ -63,7 +63,7 @@ export function createVoiceUI({ store, engine, app }) {
           'One rule per line: your phrase = a command. The phrase on the left is matched (any language or dialect, including Hawrami), and replaced by the command on the right before parsing.'),
         area,
         el('div', { class: 'hint-text', style: { marginTop: '10px', lineHeight: '1.7' } },
-          'Commands you can put on the right: play · pause · stop · record · loop on · loop off · back to start · go to bar · tempo · undo · redo · save · export · turn up · turn down · mute · unmute · solo · unsolo · left · right · center · reverb · add audio track · add instrument track · delete track · arm · split · quantize · duplicate clip · delete clip · zoom in · zoom out · mixer · arrange · plus track names (drums, bass, vocal, pad …).'),
+          'Commands you can put on the right: play · pause · stop · record · loop on · loop off · back to start · go to bar · tempo · undo · redo · save · export · turn up · turn down · mute · unmute · solo · unsolo · left · right · center · reverb · add audio track · add instrument track · delete track · arm · split · quantize · duplicate clip · delete clip · zoom in · zoom out · mixer · arrange · add compressor · add tape delay · add tube eq · remove compressor · bypass compressor · tuning quarter tone · tuning shur · reference 432 · open tuning · plus track names (drums, bass, vocal, pad …).'),
       ),
       footer: [
         el('button', { class: 'btn', onclick: () => dialog.close() }, 'Cancel'),

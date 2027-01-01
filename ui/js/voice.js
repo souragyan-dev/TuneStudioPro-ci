@@ -9,6 +9,7 @@
 
 import * as actions from './actions.js';
 import { barTicks, TICKS_PER_QUARTER } from './store.js';
+import { TUNING_PRESETS } from './tuning.js';
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -323,6 +324,83 @@ function matchTrack(store, text) {
   return selected || tracks[0] || null;
 }
 
+// Built-in Tune plugins the voice commands recognise: Analog emulations and
+// Digital effects, named the way Logic Pro / Tune Studio names them. Matching is
+// longest phrase first so "analog chorus" wins over "chorus" and "tape delay"
+// over "delay".
+const PLUGIN_ALIASES = [
+  ['eq', ['tune eq', 'equalizer', 'equaliser', 'eq', 'اکولایزر', 'ای کیو', 'ایکیو', 'اکیو']],
+  ['lineareq', ['linear phase eq', 'linear eq', 'لاینر ای کیو', 'لاینر', 'اکولایزر خطی', 'فاز خطی']],
+  ['eqa', ['tube equalizer', 'tube equaliser', 'tube eq', 'analog eq', 'اکولایزر تیوب', 'اکولایزر لامپ', 'اکولایزر انالوگ', 'ای کیو انالوگ', 'ای کیو تیوب']],
+  ['tilt', ['tilt eq', 'tilt', 'تیلت']],
+  ['dyneq', ['dynamic eq', 'داینامیک ای کیو', 'داینامیک اکولایزر']],
+  ['comp', ['compressor', 'comp', 'کمپرسور']],
+  ['compo', ['optical compressor', 'opto compressor', 'opto comp', 'opto', 'کمپرسور اپتو', 'اپتو']],
+  ['compf', ['fet compressor', 'fet comp', 'fet', 'کمپرسور فت', 'فت']],
+  ['multiband', ['multiband compressor', 'multiband', 'مولتی باند', 'مولتیباند', 'مالتی باند']],
+  ['deesser', ['de esser', 'deesser', 'دی ایسر', 'دیسر']],
+  ['gate', ['noise gate', 'gate', 'گیت نویز', 'گیت']],
+  ['expander', ['expander', 'اکسپندر']],
+  ['transient', ['transient shaper', 'transient', 'ترنزینت']],
+  ['bbdchorus', ['analog chorus', 'bbd chorus', 'bbd', 'کورس انالوگ', 'کورس بی بی دی']],
+  ['chorus', ['chorus', 'کورس']],
+  ['flanger', ['flanger', 'فلنجر']],
+  ['phaser', ['phaser', 'فیزر']],
+  ['stereodelay', ['stereo delay', 'stereo echo', 'استریو دیلی', 'استریو اکو']],
+  ['tapedelay', ['tape delay', 'tape echo', 'تیپ دیلی', 'تیپ اکو', 'نوار دیلی']],
+  ['delay', ['delay', 'دیلی', 'دیلے', 'دلی']],
+  ['distortion', ['distortion', 'دیستورشن', 'دیستورسن']],
+  ['overdrive', ['tube overdrive', 'tube drive', 'overdrive', 'اوردرایو', 'تیوب درایو', 'درایو لامپ']],
+  ['bitcrusher', ['bit crusher', 'bitcrusher', 'بیت کرش', 'بیت کراشر']],
+  ['pitchshifter', ['pitch shifter', 'pitch shift', 'پیچ شیفتر', 'شیفتر پیچ']],
+  ['plate', ['plate reverb', 'plate', 'ریورب پلیت', 'پلیت']],
+  ['spring', ['spring reverb', 'spring', 'ریورب اسپرینگ', 'اسپرینگ']],
+  ['chroma', ['digital reverb', 'chroma verb', 'chromaverb', 'chroma', 'ریورب دیجیتال', 'کروما', 'کروما ورب']],
+];
+
+const PLUGIN_PHRASES = [];
+for (const [type, aliases] of PLUGIN_ALIASES) {
+  for (const alias of aliases) PLUGIN_PHRASES.push([type, normalizeCommand(alias)]);
+}
+PLUGIN_PHRASES.sort((a, b) => b[1].length - a[1].length);
+
+function containsPhrase(text, phrase) {
+  if (/^[a-z0-9 ]+$/.test(phrase)) {
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^| )${escaped}( |$)`).test(text);
+  }
+  return text.includes(phrase);
+}
+
+/** Finds the plugin type named in the command, or null. */
+function matchPluginType(text) {
+  const clean = text.replace(/-/g, ' ');
+  for (const [type, alias] of PLUGIN_PHRASES) {
+    if (containsPhrase(clean, alias)) return { type, alias };
+  }
+  return null;
+}
+
+const TUNING_RULES = [
+  { id: '24tet-down', test: /(?:quarter[ -]?tone|24[ -]?tet|ربع[ -]?پرده).*(?:down|flat|lower|منفی|پایین)|(?:down|پایین).*(?:quarter|ربع)/ },
+  { id: 'shur-sori', test: /sori|سوری/ },
+  { id: 'shur', test: /\bshur\b|شور/ },
+  { id: 'homayun', test: /homayun|homayoun|همایون/ },
+  { id: '24tet', test: /quarter[ -]?tone|quartertone|24[ -]?tet|ربع[ -]?پرده/ },
+  { id: '12tet', test: /12[ -]?tet|standard tuning|tuning standard|equal temperament|default tuning|کوک استاندارد|استاندارد|معمولی|دیفالت/ },
+];
+
+/** Finds the tuning preset named in the command, or null. */
+function matchTuningPreset(text) {
+  for (const rule of TUNING_RULES) {
+    if (rule.test.test(text)) {
+      const preset = TUNING_PRESETS.find((p) => p.id === rule.id);
+      if (preset) return preset;
+    }
+  }
+  return null;
+}
+
 const HELP_TOPICS = [
   {
     keys: ['record', 'vocal', 'take', 'ضبط', 'خواننده', 'وکال', 'ضبط صدا'],
@@ -359,6 +437,11 @@ const HELP_TOPICS = [
     en: 'Reverb: turn the RV send up on the track (M sends in the Inspector). The return level lives in Inspector → Project under Reverb return.',
     fa: 'ریورب: سند RV ترک را بالا ببر (در Inspector). سطح بازگشت در Inspector → Project قسمت Reverb return است.',
   },
+  {
+    keys: ['tuning', 'quarter tone', 'microtonal', 'کوک', 'ربع پرده', 'میکروتونال'],
+    en: 'Tuning: say "tuning quarter tone", "tuning shur", "tuning shur sori", "tuning homayun" or "reference 432" — or open Settings → Tuning… to edit the twelve pitch classes and note bends.',
+    fa: 'کوک: بگو «کوک ربع پرده»، «کوک شور»، «کوک شور سوری»، «کوک همایون» یا «رفرنس ۴۳۲» — یا از Settings → Tuning… دوازده نت و پیچ‌بند نت‌ها را ویرایش کن.',
+  },
 ];
 
 function answerQuestion(text, persian) {
@@ -381,9 +464,12 @@ export const VOICE_HELP = [
   'pan [track] left 40 · add reverb to [track] · remove reverb from [track]',
   'add audio track · add instrument track · duplicate track · delete track 2 · arm bass',
   'split at playhead · duplicate clip · delete clip · quantize notes · pitch up 2',
+  'add compressor · add opto compressor · add tape delay · add tube eq · add analog chorus · add digital reverb',
+  'remove compressor · bypass compressor',
+  'tuning quarter tone · tuning shur · tuning shur sori · tuning homayun · tuning standard · reference 432 · open tuning',
   'open mixer · arrange view · zoom in / zoom out',
   'undo · redo · save · export mixdown · what can I say',
-  'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
+  'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «کمپرسور اضافه کن»، «کوک ربع پرده»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
   'و کوردی (English words stay as they are): «پەخش بکە»، «بوەستە»، «drums بەرز بکە»، «drums کم بکە»، «export بکە»، «drums بێدەنگ بکە»، «میزانی ٤»، «لووپ بکە»، «میکسەر»، «گەڕاندنەوە».',
   'هەورامی و هر دیالێکتی تر: لە «Lexicon…» وشەکانت بنووسە، بۆ نموونە «بەرز بکە = turn up».',
 ];
@@ -504,6 +590,38 @@ export function runVoiceCommand(rawText, ctx) {
     return say(`Take lanes on ${track.name}.`, `لاین‌های ${track.name} باز/بسته شد.`, `لاینەکانی ${track.name} گۆڕان.`);
   }
 
+  // ── built-in plugins (Analog emulations and Digital effects) ──────────
+  const cleanText = text.replace(/-/g, ' ');
+  const plugin = matchPluginType(text);
+  if (plugin) {
+    const hasAdd = /\b(add|insert|put|load|activate)\b|اضافه|بذار|بگذار|فعال/.test(cleanText);
+    const hasRemove = /\b(remove|delete|take off)\b|حذف|بردار|پاک/.test(cleanText);
+    const hasBypass = /\b(bypass|disable|turn off)\b|بایپس|خاموش/.test(cleanText);
+    const rest = cleanText.split(plugin.alias).join(' ').replace(/\s+/g, ' ').trim();
+    const bare = !rest || rest === 'plugin' || rest === 'پلاگین';
+    if (hasAdd || hasRemove || hasBypass || bare) {
+      const track = matchTrack(store, text);
+      if (!track) return fail('Which track?', 'کدام ترک؟', 'کام تراک؟');
+      const matches = (track.inserts || []).filter((i) => i.type === plugin.type);
+      const target = matches[matches.length - 1];
+      if (hasRemove) {
+        if (!target) return fail(`No matching plugin on ${track.name}.`, `روی ${track.name} این پلاگین نیست.`);
+        actions.removeInsert(store, track.id, target.id);
+        return say(`${target.name} removed from ${track.name}.`, `پلاگین ${target.name} از ${track.name} برداشته شد.`, `${target.name} لە ${track.name} لابرا.`);
+      }
+      if (hasBypass) {
+        if (!target) return fail(`No matching plugin on ${track.name}.`, `روی ${track.name} این پلاگین نیست.`);
+        actions.toggleInsertBypass(store, track.id, target.id);
+        return say(`${target.name} ${target.bypassed ? 'enabled' : 'bypassed'}.`, `${target.name} ${target.bypassed ? 'روشن شد' : 'بای‌پس شد'}.`);
+      }
+      actions.addInsert(store, track.id, plugin.type);
+      const updated = store.findTrack(track.id) || track;
+      const inserted = updated.inserts?.[updated.inserts.length - 1];
+      const name = inserted?.name || 'Plugin';
+      return say(`${name} added to ${track.name}.`, `پلاگین ${name} روی ${track.name} اضافه شد.`, `پلاگینی ${name} لەسەر ${track.name} زیاد کرا.`);
+    }
+  }
+
   // ── tracks ────────────────────────────────────────────────────────────
   if (/(add|new|create).*(instrument|synth|midi).*track|(instrument|synth|midi).*track.*(add|new|create)|ترک (ساز|سینت|میدی)|ساز جدید|ساز اضافه/.test(text)) {
     const track = actions.addInstrumentTrack(store);
@@ -533,6 +651,27 @@ export function runVoiceCommand(rawText, ctx) {
     if (!track) return fail('Which track?', 'کدام ترک؟');
     actions.updateTrack(store, track.id, { armed: !track.armed }, 'Arm track');
     return say(`${track.name} armed.`, `ترک ${track.name} برای ضبط آماده شد.`);
+  }
+
+  // ── tuning (12-TET, quarter-tone, Persian, reference pitch) ───────────
+  const tuningPreset = matchTuningPreset(cleanText);
+  if (tuningPreset) {
+    actions.setTuning(store, { system: tuningPreset.id, name: tuningPreset.name, offsets: tuningPreset.offsets.slice() }, `Tuning: ${tuningPreset.name}`);
+    return say(`Tuning set to ${tuningPreset.name}.`, `کوک روی ${tuningPreset.name} رفت.`, `کوک بوو بە ${tuningPreset.name}.`);
+  }
+  const referenceMatch = cleanText.match(/(?:reference|a4|مرجع|فرکانس|رفرنس|ریفرنس|hertz|هرتز|tuning|کوک)\D*(\d{2,3}(?:\.\d+)?)/);
+  if (referenceMatch) {
+    const hz = Number(referenceMatch[1]);
+    if (hz >= 400 && hz <= 480) {
+      actions.setTuning(store, { referenceHz: hz }, 'Reference pitch');
+      return say(`Reference pitch A4 = ${hz} Hz.`, `فرکانس مرجع A4 روی ${hz} هرتز رفت.`);
+    }
+  }
+  if (/^(tuning|tuner)$/.test(cleanText) || cleanText === 'کوک'
+    || /(?:tuning|tuner|کوک).*(?:open|window|panel|dialog|settings|باز|پنجره|تنظیمات)/.test(cleanText)
+    || /(?:open|باز|پنجره).*(?:tuning|tuner|کوک)/.test(cleanText)) {
+    app.openTuning();
+    return say('Tuning window opened.', 'پنجرهٔ کوک باز شد.');
   }
 
   // ── mix: mute / solo / pan / reverb ───────────────────────────────────
