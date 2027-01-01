@@ -127,6 +127,7 @@ const PHRASE_ALIASES = [
   ['ترژکێ', 'track'], ['ترژک', 'track'], ['تراکیە', 'track'], ['تراکێ', 'track'], ['تراک', 'track'], ['میدی', 'midi'],
   ['ئاتراکیە', 'track'], ['ئەو تراکیە', 'track'],
   ['حەزف کەرە', 'delete'], ['حەزفش کەرە', 'delete'], ['حەزف', 'delete'], ['حذف کەرە', 'delete'], ['لابەرە', 'remove'], ['لەبارە', 'remove'],
+  ['بایپس کەرە', 'bypass'], ['بایپەس کەرە', 'bypass'], ['بایپاس کەرە', 'bypass'], ['بایپس کەر', 'bypass'], ['بایپەس کەر', 'bypass'],
   ['ئامادەش کەرە پەی رکۆردی', 'arm'], ['ئامادەش کەرە', 'arm'], ['ئامادە کەرە', 'arm'], ['ئامادە', 'arm'],
   ['بۆڕشش بە', 'split'], ['بڕەش', 'split'], ['بڕش بە', 'split'], ['قەت کەرە', 'split'], ['بڕە', 'split'],
   ['چاکلیپیە ئیزافە کەرەر', 'duplicate clip'], ['چاکلیپیە ئیزافە کەرە', 'duplicate clip'], ['کلیپیە ئیزافە کەرەر', 'duplicate clip'], ['کلیپیە ئیزافە کەرە', 'duplicate clip'], ['کلیپیە وەش کەرە', 'duplicate clip'], ['کلیپیەی ئیزافە کەرە', 'duplicate clip'], ['چن دانێ چا', ''],
@@ -367,7 +368,7 @@ PLUGIN_PHRASES.sort((a, b) => b[1].length - a[1].length);
 function containsPhrase(text, phrase) {
   if (/^[a-z0-9 ]+$/.test(phrase)) {
     const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(^| )${escaped}( |$)`).test(text);
+    return new RegExp(`(^| )${escaped}(?![a-z0-9])`).test(text);
   }
   return text.includes(phrase);
 }
@@ -396,6 +397,36 @@ function matchTuningPreset(text) {
     if (rule.test.test(text)) {
       const preset = TUNING_PRESETS.find((p) => p.id === rule.id);
       if (preset) return preset;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reads a naming / renaming command in English, Persian or Hawrami, e.g.
+ * "rename to Drums", «اسمش رو بذار Drums», «نامێش بنیە Drums» (اسمش را بگذار).
+ * The name itself is whatever the user said — commonly a Persian or English
+ * word such as Drums, Bass or Reverb. Returns the new name or null.
+ */
+function parseRename(rawText) {
+  const raw = String(rawText || '').replace(/[«»"“”]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  const strip = (value) => String(value || '').replace(/^["'«»]+|["'«»]+$/g, '').trim();
+  const numbered = raw.match(/^rename\s+(?:track\s+)?(\d+)\s+to\s+(.+)$/i);
+  if (numbered) {
+    const name = strip(numbered[2]);
+    if (name) return { name, trackNumber: Number(numbered[1]) };
+  }
+  const patterns = [
+    /^(?:rename(?:\s+(?:this|the|selected))?(?:\s+track)?(?:\s+to)?|name(?:\s+(?:this|it|the|selected))?(?:\s+track)?(?:\s+to)?)\s+(.+)$/i,
+    /^(?:اسم|اسمش|اسمشو|اسمش\s+رو|اسمش\s+را|نامش|نامش\s+رو|نامش\s+را|اسم\s+این\s+ترک)\s*(?:رو|را)?\s*(?:بذار|بگذار|بزار|بکن|کن)\s+(.+)$/,
+    /^نام(?:ێش|یش|يش|ەش|ەیش|ی)\s*(?:بنیە|بنیه|بنێە|بنێ|بنی|بنە|بنه|دابنێە|دابنێ|بکە|بکه|کەرەوە|کەرە|کە)\s+(.+)$/,
+  ];
+  for (const pattern of patterns) {
+    const match = raw.match(pattern);
+    if (match && match[1]) {
+      const name = strip(match[1]);
+      if (name) return { name };
     }
   }
   return null;
@@ -468,10 +499,11 @@ export const VOICE_HELP = [
   'remove compressor · bypass compressor',
   'tuning quarter tone · tuning shur · tuning shur sori · tuning homayun · tuning standard · reference 432 · open tuning',
   'open mixer · arrange view · zoom in / zoom out',
+  'rename to Drums · اسمش رو بذار Drums · نامێش بنیە Drums (Hawrami: put its name)',
   'undo · redo · save · export mixdown · what can I say',
-  'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «کمپرسور اضافه کن»، «کوک ربع پرده»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
+  'و فارسی: «پخش کن»، «توقف»، «میزان ۸»، «تمپو ۱۲۰»، «صدای درامز رو ۳ دسی‌بل کم کن»، «باس رو میوت کن»، «ترک ساز جدید»، «کمپرسور اضافه کن»، «کوک ربع پرده»، «اسمش رو بذار Drums»، «لوپ روشن»، «میکسر»، «خروجی بگیر».',
   'و کوردی (English words stay as they are): «پەخش بکە»، «بوەستە»، «drums بەرز بکە»، «drums کم بکە»، «export بکە»، «drums بێدەنگ بکە»، «میزانی ٤»، «لووپ بکە»، «میکسەر»، «گەڕاندنەوە».',
-  'هەورامی و هر دیالێکتی تر: لە «Lexicon…» وشەکانت بنووسە، بۆ نموونە «بەرز بکە = turn up».',
+  'هەورامی: «compressor ئیزافە کەرە» · «compressorەکەی حەزف کەرە» · «compressorەکەی بایپس کەرە» · «tuning quarter tone کەرە» · «tuningەکەی باز کەرە» · «نامێش بنیە Drums»؛ هەر وشەیەکی تر لە «Lexicon…» زیاد بکە، بۆ نموونە «بەرز بکە = turn up».',
 ];
 
 function clampDb(value) {
@@ -506,6 +538,18 @@ export function runVoiceCommand(rawText, ctx) {
   if (/^(how (do|can) i|what is|whats|why is|چطور|چگونه|چرا|چیه)/.test(text) || /؟|\?/.test(original)) {
     const answer = answerQuestion(original, persian);
     if (answer) return { ok: true, message: answer };
+  }
+
+  // ── naming / renaming a track (English, فارسی, هەورامی) ───────────────
+  const rename = parseRename(original);
+  if (rename) {
+    const track = (rename.trackNumber && store.project.tracks[rename.trackNumber - 1])
+      || store.findTrack(store.selection.trackId) || store.project.tracks[0] || null;
+    if (!track) return fail('Add a track first.', 'اول یک ترک بساز.', 'سەرەتا تراکێ دروست بکە.');
+    const cleanName = rename.name.slice(0, 64).trim();
+    const oldName = track.name;
+    actions.updateTrack(store, track.id, { name: cleanName }, 'Rename track');
+    return say(`${oldName} renamed to ${cleanName}.`, `نام ترک از ${oldName} به ${cleanName} تغییر کرد.`, `ناوی ${oldName} بوو بە ${cleanName}.`);
   }
 
   // ── transport ─────────────────────────────────────────────────────────
@@ -612,7 +656,7 @@ export function runVoiceCommand(rawText, ctx) {
       if (hasBypass) {
         if (!target) return fail(`No matching plugin on ${track.name}.`, `روی ${track.name} این پلاگین نیست.`);
         actions.toggleInsertBypass(store, track.id, target.id);
-        return say(`${target.name} ${target.bypassed ? 'enabled' : 'bypassed'}.`, `${target.name} ${target.bypassed ? 'روشن شد' : 'بای‌پس شد'}.`);
+        return say(`${target.name} ${target.bypassed ? 'enabled' : 'bypassed'}.`, `${target.name} ${target.bypassed ? 'روشن شد' : 'بای‌پس شد'}.`, `${target.name} ${target.bypassed ? 'کارا کرا' : 'بایپس کرا'}.`);
       }
       actions.addInsert(store, track.id, plugin.type);
       const updated = store.findTrack(track.id) || track;
@@ -664,14 +708,14 @@ export function runVoiceCommand(rawText, ctx) {
     const hz = Number(referenceMatch[1]);
     if (hz >= 400 && hz <= 480) {
       actions.setTuning(store, { referenceHz: hz }, 'Reference pitch');
-      return say(`Reference pitch A4 = ${hz} Hz.`, `فرکانس مرجع A4 روی ${hz} هرتز رفت.`);
+      return say(`Reference pitch A4 = ${hz} Hz.`, `فرکانس مرجع A4 روی ${hz} هرتز رفت.`, `فرێکوێنسی ئەسڵی A4 بوو بە ${hz} Hz.`);
     }
   }
   if (/^(tuning|tuner)$/.test(cleanText) || cleanText === 'کوک'
     || /(?:tuning|tuner|کوک).*(?:open|window|panel|dialog|settings|باز|پنجره|تنظیمات)/.test(cleanText)
     || /(?:open|باز|پنجره).*(?:tuning|tuner|کوک)/.test(cleanText)) {
     app.openTuning();
-    return say('Tuning window opened.', 'پنجرهٔ کوک باز شد.');
+    return say('Tuning window opened.', 'پنجرهٔ کوک باز شد.', 'پەنجەرەی کوک کرایەوە.');
   }
 
   // ── mix: mute / solo / pan / reverb ───────────────────────────────────
