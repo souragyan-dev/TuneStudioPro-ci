@@ -1937,22 +1937,25 @@ body.dm-body {
 .pref-info-value { color: var(--text); text-align: right; }
 .pref-hint-block { margin-top: 4px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 6px; background: #0d0f12; font-size: 10.5px; line-height: 1.6; color: var(--text-faint); }
 .pref-subtitle { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); margin: 2px 0; }
-.pref-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
-.pref-tab { background: #15191f; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+.pref-tabs { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 4px; }
+.pref-tab { flex: 0 0 auto; white-space: nowrap; background: #15191f; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
 .pref-tab:hover { color: var(--text); }
 .pref-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); border-color: transparent; }
 .pref-device-list { display: flex; flex-direction: column; }
 
 /* ── Preferences window: Studio One top tabs + General sub-tabs ─────────── */
-.pref-shell { display: flex; flex-direction: column; gap: 10px; min-height: 380px; }
-.pref-top { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #101216; }
-.pref-top-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 4px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.pref-dialog { max-height: min(90vh, 820px); }
+.pref-shell { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pref-top { display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #101216; overflow-x: auto; }
+.pref-top-tab { flex: 0 0 116px; width: 116px; height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-dim); cursor: pointer; overflow: hidden; }
 .pref-top-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
 .pref-top-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); }
-.pref-ico { width: 28px; height: 28px; flex: none; }
-.pref-top-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; text-align: center; }
+.pref-ico { width: 40px; height: 40px; flex: none; }
+.pref-top-label { font-size: 11px; font-weight: 600; letter-spacing: 0.01em; text-align: center; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pref-content { display: flex; flex-direction: column; min-height: 0; }
-.pref-page { display: flex; flex-direction: column; gap: 8px; max-height: 54vh; overflow: auto; padding: 2px; }
+.pref-page { display: flex; flex-direction: column; gap: 8px; max-height: min(58vh, 540px); overflow: auto; padding: 2px; }
+.pref-appearance-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.pref-appearance-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pref-group { border: 1px solid var(--line-soft); border-radius: 7px; background: #15181d; overflow: hidden; }
 .pref-group-title { text-align: center; padding: 7px 10px; font-size: 12px; font-weight: 600; color: var(--text); background: #1b1f25; border-bottom: 1px solid var(--line-soft); }
 .pref-group-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
@@ -1973,6 +1976,13 @@ body.dm-body {
 .pref-preset-group { display: flex; gap: 8px; }
 .pref-footer { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pref-footer-group { display: flex; gap: 8px; }
+@media (max-width: 760px) {
+  .pref-top { justify-content: flex-start; gap: 4px; padding: 4px; }
+  .pref-top-tab { flex: 1 1 0; width: auto; min-width: 0; height: 84px; padding: 6px 2px; gap: 5px; }
+  .pref-ico { width: 30px; height: 30px; }
+  .pref-top-label { font-size: 9px; white-space: normal; line-height: 1.15; }
+  .pref-appearance-grid { grid-template-columns: 1fr; }
+}
 
 /* ── Appearance filters: Arrangement, Plug-In windows and Score ─────────── */
 #arrange .tl, #arrange .headers { filter: var(--arrange-filter, none); }

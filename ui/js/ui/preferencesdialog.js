@@ -253,15 +253,21 @@ export function openPreferencesDialog({ store, app = null }) {
     }, 'Reset');
 
     panel.append(
-      background,
-      arrangement,
-      plugins,
-      score,
-      el('div', { class: 'pref-preset-row' },
-        el('div', { class: 'pref-preset-group' }, storePresetBtn, loadPresetBtn),
-        resetBtn,
+      el('div', { class: 'pref-appearance-grid' },
+        el('div', { class: 'pref-appearance-col' },
+          background,
+          el('div', { class: 'pref-hint-block' }, 'Hue Shift, Saturation, Luminance and Contrast re-theme the whole application. Double-click a slider to return it to its default value. Arrangement controls affect the timeline only.'),
+        ),
+        el('div', { class: 'pref-appearance-col' },
+          arrangement,
+          plugins,
+          score,
+          el('div', { class: 'pref-preset-row' },
+            el('div', { class: 'pref-preset-group' }, storePresetBtn, loadPresetBtn),
+            resetBtn,
+          ),
+        ),
       ),
-      el('div', { class: 'pref-hint-block' }, 'Hue Shift, Saturation, Luminance and Contrast re-theme the whole application. Double-click a slider to return it to its default value. Arrangement controls affect the timeline only.'),
     );
   };
 
@@ -545,9 +551,10 @@ export function openPreferencesDialog({ store, app = null }) {
   dlg = openDialog({
     title: isMac ? 'Preferences' : 'Options',
     body,
-    width: 'min(800px, 100%)',
+    width: 'min(1080px, 94vw)',
     footer: [footer],
   });
+  dlg.dialog.classList.add('pref-dialog');
   render();
   return dlg;
 }
