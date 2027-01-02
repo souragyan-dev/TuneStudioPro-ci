@@ -15,29 +15,50 @@ export const DEFAULT_APPEARANCE = {
   arrangeContrast: 100,
   pluginMode: 'colored',
   scoreMode: 'light',
+  skin: 'studio',
 };
+
+export const SKINS = [
+  ['studio', 'Studio'],
+  ['glass', 'Glass'],
+  ['neon', 'Neon'],
+  ['carbon', 'Carbon'],
+  ['warm', 'Warm'],
+];
 
 export const BUILTIN_PRESETS = {
   Default: { ...DEFAULT_APPEARANCE },
   Light: {
     hue: 22, saturation: 66, luminance: 100, contrast: 0,
-    arrangeLuminance: 0, arrangeContrast: 100, pluginMode: 'light', scoreMode: 'light',
+    arrangeLuminance: 0, arrangeContrast: 100, pluginMode: 'light', scoreMode: 'light', skin: 'studio',
+  },
+  Glass: {
+    hue: 195, saturation: 68, luminance: -37, contrast: 4,
+    arrangeLuminance: 0, arrangeContrast: 102, pluginMode: 'colored', scoreMode: 'light', skin: 'glass',
+  },
+  Neon: {
+    hue: 190, saturation: 78, luminance: -40, contrast: 8,
+    arrangeLuminance: 0, arrangeContrast: 106, pluginMode: 'dark', scoreMode: 'dark', skin: 'neon',
+  },
+  Carbon: {
+    hue: 22, saturation: 52, luminance: -38, contrast: 6,
+    arrangeLuminance: 0, arrangeContrast: 104, pluginMode: 'dark', scoreMode: 'light', skin: 'carbon',
   },
   'Warm Studio': {
     hue: 34, saturation: 82, luminance: -30, contrast: 4,
-    arrangeLuminance: 4, arrangeContrast: 104, pluginMode: 'colored', scoreMode: 'light',
+    arrangeLuminance: 4, arrangeContrast: 104, pluginMode: 'colored', scoreMode: 'light', skin: 'warm',
   },
   'Cool Blue': {
     hue: 205, saturation: 62, luminance: -36, contrast: 6,
-    arrangeLuminance: 0, arrangeContrast: 106, pluginMode: 'colored', scoreMode: 'dark',
+    arrangeLuminance: 0, arrangeContrast: 106, pluginMode: 'colored', scoreMode: 'dark', skin: 'studio',
   },
   Monochrome: {
     hue: 22, saturation: 0, luminance: -32, contrast: 8,
-    arrangeLuminance: 0, arrangeContrast: 108, pluginMode: 'dark', scoreMode: 'light',
+    arrangeLuminance: 0, arrangeContrast: 108, pluginMode: 'dark', scoreMode: 'light', skin: 'studio',
   },
   'High Contrast': {
     hue: 22, saturation: 78, luminance: -46, contrast: 22,
-    arrangeLuminance: -8, arrangeContrast: 118, pluginMode: 'dark', scoreMode: 'light',
+    arrangeLuminance: -8, arrangeContrast: 118, pluginMode: 'dark', scoreMode: 'light', skin: 'studio',
   },
 };
 
@@ -47,6 +68,7 @@ function normalize(raw = {}) {
   const source = { ...DEFAULT_APPEARANCE, ...(raw && typeof raw === 'object' ? raw : {}) };
   const pluginModes = ['dark', 'light', 'colored'];
   const scoreModes = ['dark', 'light'];
+  const skinIds = ['studio', 'glass', 'neon', 'carbon', 'warm'];
   return {
     hue: clamp(source.hue, 0, 360),
     saturation: clamp(source.saturation, 0, 100),
@@ -56,6 +78,7 @@ function normalize(raw = {}) {
     arrangeContrast: clamp(source.arrangeContrast, 0, 200),
     pluginMode: pluginModes.includes(source.pluginMode) ? source.pluginMode : DEFAULT_APPEARANCE.pluginMode,
     scoreMode: scoreModes.includes(source.scoreMode) ? source.scoreMode : DEFAULT_APPEARANCE.scoreMode,
+    skin: skinIds.includes(source.skin) ? source.skin : DEFAULT_APPEARANCE.skin,
   };
 }
 
@@ -166,6 +189,7 @@ export function applyAppearance(appearance = loadAppearance()) {
   root.style.setProperty('--score-extra-filter', scoreExtra);
   root.dataset.pluginMode = a.pluginMode;
   root.dataset.scoreMode = a.scoreMode;
+  root.dataset.skin = a.skin;
   return a;
 }
 

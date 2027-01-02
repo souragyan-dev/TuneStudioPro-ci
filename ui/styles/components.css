@@ -1501,10 +1501,13 @@ html, body { font-size: 12px; }
   display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 6px;
   background: linear-gradient(180deg, #1b1d21 0%, #14161a 100%);
   border-bottom: 1px solid #0a0c0e; flex: none; user-select: none;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
 }
+.menubar::-webkit-scrollbar { display: none; }
 .menu-title {
   height: 22px; padding: 0 9px; border-radius: 4px; border: none; background: transparent;
   color: #c7c0b1; font-size: 11px; letter-spacing: 0.01em; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex: 0 0 auto;
 }
 .menu-title:hover, .menu-title.open { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .menu-spacer { flex: 1; }
@@ -1631,9 +1634,15 @@ html, body { font-size: 12px; }
 
 @media (max-width: 860px) {
   :root { --row-h: 50px; --headers-w: 128px; }
-  .menubar { height: 24px; padding: 0 4px; }
-  .menu-title { padding: 0 7px; font-size: 10.5px; height: 20px; }
+  .menubar { height: 24px; padding: 0 3px; gap: 0; }
+  .menu-title { padding: 0 5px; font-size: 10px; height: 20px; letter-spacing: 0; }
   .menu-brand { display: none; }
+  .statusbar { gap: 6px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+  .statusbar::-webkit-scrollbar { display: none; }
+  .statusbar .readout { display: none; }
+  .statusbar .btn.sm { padding: 0 6px; font-size: 10px; height: 20px; }
+  .statusbar select { font-size: 10px; padding: 1px 2px; max-width: 88px; }
+  .editor-head .hint-text { display: none; }
   .track-head { padding: 3px 5px 3px 8px; gap: 2px; }
   .track-head .th-index { display: none; }
   .track-head .th-btns { padding-left: 0; }
@@ -1645,6 +1654,10 @@ html, body { font-size: 12px; }
   .tb-row.sub .tb-group, .tb-row.sub .ws-seg { flex: none; }
   .tb-row.sub .spacer { flex: 1 0 6px; }
   .tb-row.sub .proj-name { display: none; }
+}
+
+@media (max-width: 600px) {
+  .menu-title { padding: 0 4px; font-size: 9.5px; }
 }
 
 
@@ -1951,7 +1964,7 @@ body.dm-body {
 .pref-top-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
 .pref-top-tab.active { color: #1b1408; background: linear-gradient(180deg, var(--amber-hi), var(--amber)); }
 .pref-ico { width: 40px; height: 40px; flex: none; }
-.pref-top-label { font-size: 11px; font-weight: 600; letter-spacing: 0.01em; text-align: center; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pref-top-label { display: flex; align-items: center; justify-content: center; min-height: 2.5em; font-size: 11px; font-weight: 600; letter-spacing: 0.01em; text-align: center; line-height: 1.2; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pref-content { display: flex; flex-direction: column; min-height: 0; }
 .pref-page { display: flex; flex-direction: column; gap: 8px; max-height: min(58vh, 540px); overflow: auto; padding: 2px; }
 .pref-appearance-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -1978,9 +1991,10 @@ body.dm-body {
 .pref-footer-group { display: flex; gap: 8px; }
 @media (max-width: 760px) {
   .pref-top { justify-content: flex-start; gap: 4px; padding: 4px; }
-  .pref-top-tab { flex: 1 1 0; width: auto; min-width: 0; height: 84px; padding: 6px 2px; gap: 5px; }
+  .pref-top-tab { flex: 1 1 0; width: auto; min-width: 0; height: 86px; padding: 6px 2px; gap: 5px; }
   .pref-ico { width: 30px; height: 30px; }
-  .pref-top-label { font-size: 9px; white-space: normal; line-height: 1.15; }
+  .pref-top-label { font-size: 9px; white-space: normal; line-height: 1.15; min-height: 2.3em; }
+  .pref-tabs { flex-wrap: wrap; overflow-x: visible; }
   .pref-appearance-grid { grid-template-columns: 1fr; }
 }
 
@@ -2004,3 +2018,277 @@ body.dm-body {
 .menu-shortcut { margin-left: auto; padding-left: 20px; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); letter-spacing: 0.02em; }
 .menu-item:hover .menu-shortcut { color: var(--text-dim); }
 .menu-sub-wrap .menu-arrow { margin-left: 6px; padding-left: 0; }
+
+
+
+/* ══ Skins (Appearance → Skin) ═══════════════════════════════════════════ */
+
+/* ── Glass: translucent panels, frosted blur and a glass sheen on tabs ──── */
+html[data-skin="glass"] body { background: #070b12; }
+html[data-skin="glass"] .app {
+  background:
+    radial-gradient(70% 55% at 12% 0%, rgba(64, 150, 255, 0.34), transparent 62%),
+    radial-gradient(55% 45% at 88% 8%, rgba(160, 96, 255, 0.26), transparent 62%),
+    radial-gradient(70% 60% at 55% 105%, rgba(0, 210, 200, 0.18), transparent 65%),
+    linear-gradient(160deg, #0a1220 0%, #070a11 100%);
+}
+html[data-skin="glass"] .panel,
+html[data-skin="glass"] .menubar,
+html[data-skin="glass"] .toolbar,
+html[data-skin="glass"] .statusbar,
+html[data-skin="glass"] .editor-head,
+html[data-skin="glass"] .arrange-top,
+html[data-skin="glass"] .headers,
+html[data-skin="glass"] .tl,
+html[data-skin="glass"] .editor,
+html[data-skin="glass"] .dialog,
+html[data-skin="glass"] .menu-popup,
+html[data-skin="glass"] .pref-top,
+html[data-skin="glass"] .pref-content,
+html[data-skin="glass"] .pref-page,
+html[data-skin="glass"] .pref-group {
+  background: linear-gradient(180deg, rgba(30, 46, 70, 0.55), rgba(12, 20, 34, 0.62)) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.45);
+  backdrop-filter: blur(20px) saturate(1.45);
+  border-color: rgba(180, 220, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+html[data-skin="glass"] .ruler,
+html[data-skin="glass"] .ruler-corner { background: rgba(20, 34, 54, 0.62) !important; border-color: rgba(180, 220, 255, 0.14) !important; }
+html[data-skin="glass"] .lanes-scroll,
+html[data-skin="glass"] .lanes-content { background: rgba(14, 24, 40, 0.34) !important; }
+html[data-skin="glass"] .track-head { background: rgba(255, 255, 255, 0.055) !important; border-color: rgba(180, 220, 255, 0.10) !important; }
+html[data-skin="glass"] .track-head:hover { background: rgba(255, 255, 255, 0.10) !important; }
+html[data-skin="glass"] .track-head.selected {
+  background: linear-gradient(90deg, rgba(120, 190, 255, 0.22), rgba(255, 255, 255, 0.08)) !important;
+  box-shadow: inset 3px 0 0 rgba(140, 205, 255, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+html[data-skin="glass"] .display-cell {
+  background: rgba(8, 14, 24, 0.55) !important;
+  border-color: rgba(180, 220, 255, 0.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+html[data-skin="glass"] .clip::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(0, 0, 0, 0.22) 100%), var(--clip-color, var(--amber));
+}
+html[data-skin="glass"] .clip { border-color: rgba(255, 255, 255, 0.35) !important; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+html[data-skin="glass"] .btn:not(.active):not(.ghost) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04)) !important;
+  border-color: rgba(190, 225, 255, 0.22) !important;
+  color: #e4f1ff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.25);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+html[data-skin="glass"] .menu-title,
+html[data-skin="glass"] .seg-btn,
+html[data-skin="glass"] .pref-top-tab,
+html[data-skin="glass"] .pref-tab,
+html[data-skin="glass"] .tb-row.sub .btn {
+  position: relative; overflow: hidden;
+  transition: background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+html[data-skin="glass"] .menu-title::after,
+html[data-skin="glass"] .seg-btn::after,
+html[data-skin="glass"] .pref-top-tab::after,
+html[data-skin="glass"] .pref-tab::after,
+html[data-skin="glass"] .tb-row.sub .btn::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 15%, rgba(255, 255, 255, 0.38) 45%, transparent 72%);
+  transform: translateX(-130%);
+  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html[data-skin="glass"] .menu-title:hover::after,
+html[data-skin="glass"] .menu-title:active::after,
+html[data-skin="glass"] .seg-btn:hover::after,
+html[data-skin="glass"] .seg-btn:active::after,
+html[data-skin="glass"] .pref-top-tab:hover::after,
+html[data-skin="glass"] .pref-top-tab:active::after,
+html[data-skin="glass"] .pref-tab:hover::after,
+html[data-skin="glass"] .pref-tab:active::after,
+html[data-skin="glass"] .tb-row.sub .btn:hover::after,
+html[data-skin="glass"] .tb-row.sub .btn:active::after { transform: translateX(130%); }
+html[data-skin="glass"] .menu-title:hover,
+html[data-skin="glass"] .seg-btn:hover,
+html[data-skin="glass"] .pref-top-tab:hover,
+html[data-skin="glass"] .pref-tab:hover,
+html[data-skin="glass"] .tb-row.sub .btn:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.07) 48%, rgba(110, 190, 255, 0.20)) !important;
+  color: #ffffff !important;
+  border-color: rgba(200, 230, 255, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 20px rgba(100, 190, 255, 0.28) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  backdrop-filter: blur(12px) saturate(1.5);
+}
+html[data-skin="glass"] .pref-top-tab.active,
+html[data-skin="glass"] .pref-tab.active,
+html[data-skin="glass"] .seg-btn.active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(150, 210, 255, 0.28)) !important;
+  color: #08121f !important;
+  border-color: rgba(220, 240, 255, 0.65) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 6px 20px rgba(40, 120, 220, 0.35) !important;
+}
+html[data-skin="glass"] .overlay { background: rgba(5, 10, 20, 0.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+html[data-skin="glass"] .pref-slider { accent-color: #7fc8ff; }
+html[data-skin="glass"] .pref-top-label { color: inherit; }
+
+/* ── Neon: near-black surfaces with glowing cyan edges on tabs ──────────── */
+html[data-skin="neon"] body { background: #04050a; }
+html[data-skin="neon"] .app {
+  background:
+    radial-gradient(60% 50% at 15% 0%, rgba(0, 225, 255, 0.16), transparent 60%),
+    radial-gradient(50% 45% at 85% 100%, rgba(255, 0, 200, 0.14), transparent 60%),
+    #05060a;
+}
+html[data-skin="neon"] .panel,
+html[data-skin="neon"] .menubar,
+html[data-skin="neon"] .toolbar,
+html[data-skin="neon"] .statusbar,
+html[data-skin="neon"] .headers,
+html[data-skin="neon"] .tl,
+html[data-skin="neon"] .editor,
+html[data-skin="neon"] .arrange-top,
+html[data-skin="neon"] .editor-head,
+html[data-skin="neon"] .dialog,
+html[data-skin="neon"] .menu-popup,
+html[data-skin="neon"] .pref-top,
+html[data-skin="neon"] .pref-content,
+html[data-skin="neon"] .pref-page,
+html[data-skin="neon"] .pref-group {
+  background: rgba(8, 10, 18, 0.88) !important;
+  border-color: rgba(0, 230, 255, 0.16) !important;
+  box-shadow: inset 0 1px 0 rgba(0, 230, 255, 0.10), 0 0 26px rgba(0, 220, 255, 0.05);
+}
+html[data-skin="neon"] .lanes-scroll,
+html[data-skin="neon"] .lanes-content { background: #080a10 !important; }
+html[data-skin="neon"] .ruler,
+html[data-skin="neon"] .ruler-corner { background: #0a0d16 !important; border-color: rgba(0, 230, 255, 0.15) !important; }
+html[data-skin="neon"] .track-head { background: #0d111b !important; border-color: rgba(0, 230, 255, 0.10) !important; }
+html[data-skin="neon"] .track-head.selected {
+  background: linear-gradient(90deg, rgba(0, 230, 255, 0.16), #121826) !important;
+  box-shadow: inset 3px 0 0 #12e6ff, 0 0 18px rgba(0, 220, 255, 0.18);
+}
+html[data-skin="neon"] .display-cell {
+  background: #090d16 !important;
+  border-color: rgba(0, 230, 255, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(0, 230, 255, 0.12), 0 0 16px rgba(0, 220, 255, 0.10);
+}
+html[data-skin="neon"] .clip { box-shadow: 0 0 14px rgba(0, 230, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.6); }
+html[data-skin="neon"] .menu-title:hover,
+html[data-skin="neon"] .seg-btn:hover,
+html[data-skin="neon"] .pref-top-tab:hover,
+html[data-skin="neon"] .pref-tab:hover,
+html[data-skin="neon"] .tb-row.sub .btn:hover {
+  color: #bffaff !important;
+  border-color: rgba(0, 230, 255, 0.55) !important;
+  background: rgba(0, 230, 255, 0.08) !important;
+  box-shadow: 0 0 14px rgba(0, 230, 255, 0.45), inset 0 0 12px rgba(0, 230, 255, 0.14) !important;
+}
+html[data-skin="neon"] .pref-top-tab.active,
+html[data-skin="neon"] .seg-btn.active,
+html[data-skin="neon"] .pref-tab.active {
+  background: linear-gradient(180deg, #19e4ff, #0a93ff) !important;
+  color: #021018 !important;
+  border-color: #8af2ff !important;
+  box-shadow: 0 0 18px rgba(0, 220, 255, 0.55) !important;
+}
+html[data-skin="neon"] .overlay { background: rgba(2, 4, 10, 0.65); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+html[data-skin="neon"] .pref-slider { accent-color: #19e4ff; }
+
+/* ── Carbon: matte carbon-fibre weave with machined edges ───────────────── */
+html[data-skin="carbon"] .app {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 5px),
+    #101113;
+}
+html[data-skin="carbon"] .panel,
+html[data-skin="carbon"] .menubar,
+html[data-skin="carbon"] .toolbar,
+html[data-skin="carbon"] .statusbar,
+html[data-skin="carbon"] .headers,
+html[data-skin="carbon"] .tl,
+html[data-skin="carbon"] .editor,
+html[data-skin="carbon"] .arrange-top,
+html[data-skin="carbon"] .editor-head,
+html[data-skin="carbon"] .dialog,
+html[data-skin="carbon"] .menu-popup,
+html[data-skin="carbon"] .pref-top,
+html[data-skin="carbon"] .pref-content,
+html[data-skin="carbon"] .pref-page,
+html[data-skin="carbon"] .pref-group {
+  background-color: #15171a !important;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.20) 0 2px, transparent 2px 5px) !important;
+  border-color: #2a2d33 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+html[data-skin="carbon"] .ruler,
+html[data-skin="carbon"] .ruler-corner { background: #16181c !important; border-color: #0e0f11 !important; }
+html[data-skin="carbon"] .lanes-scroll,
+html[data-skin="carbon"] .lanes-content { background: #1a1c20 !important; }
+html[data-skin="carbon"] .track-head { background: #202327 !important; border-color: #131518 !important; }
+html[data-skin="carbon"] .track-head.selected { background: linear-gradient(90deg, rgba(227, 164, 85, 0.16), #2a2d32) !important; }
+html[data-skin="carbon"] .display-cell { background: #0c0e10 !important; border-color: #2f333a !important; }
+html[data-skin="carbon"] .menu-title:hover,
+html[data-skin="carbon"] .seg-btn:hover,
+html[data-skin="carbon"] .pref-top-tab:hover,
+html[data-skin="carbon"] .pref-tab:hover,
+html[data-skin="carbon"] .tb-row.sub .btn:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04)) !important;
+  color: #fff !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 8px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* ── Warm: analog studio with warm wood/copper tones ────────────────────── */
+html[data-skin="warm"] .app {
+  background:
+    radial-gradient(70% 55% at 20% 0%, rgba(190, 120, 60, 0.16), transparent 60%),
+    radial-gradient(60% 50% at 85% 100%, rgba(120, 70, 40, 0.18), transparent 62%),
+    linear-gradient(160deg, #17120d 0%, #0d0a07 100%);
+}
+html[data-skin="warm"] .panel,
+html[data-skin="warm"] .menubar,
+html[data-skin="warm"] .toolbar,
+html[data-skin="warm"] .statusbar,
+html[data-skin="warm"] .headers,
+html[data-skin="warm"] .tl,
+html[data-skin="warm"] .editor,
+html[data-skin="warm"] .arrange-top,
+html[data-skin="warm"] .editor-head,
+html[data-skin="warm"] .dialog,
+html[data-skin="warm"] .menu-popup,
+html[data-skin="warm"] .pref-top,
+html[data-skin="warm"] .pref-content,
+html[data-skin="warm"] .pref-page,
+html[data-skin="warm"] .pref-group {
+  background: linear-gradient(180deg, rgba(46, 36, 26, 0.92), rgba(24, 19, 14, 0.94)) !important;
+  border-color: rgba(190, 140, 90, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 225, 190, 0.07), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+html[data-skin="warm"] .ruler,
+html[data-skin="warm"] .ruler-corner { background: #261d14 !important; border-color: #140f0a !important; }
+html[data-skin="warm"] .lanes-scroll,
+html[data-skin="warm"] .lanes-content { background: #1b1510 !important; }
+html[data-skin="warm"] .track-head { background: #2a2118 !important; border-color: #1a140e !important; }
+html[data-skin="warm"] .track-head:hover { background: #33281c !important; }
+html[data-skin="warm"] .track-head.selected { background: linear-gradient(90deg, rgba(227, 164, 85, 0.22), #33281c) !important; }
+html[data-skin="warm"] .display-cell { background: #120e09 !important; border-color: #3a2c1d !important; }
+html[data-skin="warm"] .menu-title:hover,
+html[data-skin="warm"] .seg-btn:hover,
+html[data-skin="warm"] .pref-top-tab:hover,
+html[data-skin="warm"] .pref-tab:hover,
+html[data-skin="warm"] .tb-row.sub .btn:hover {
+  background: rgba(227, 164, 85, 0.18) !important;
+  color: #ffe6c0 !important;
+  border-color: rgba(227, 164, 85, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 225, 190, 0.25) !important;
+}
+html[data-skin="warm"] .pref-top-tab.active,
+html[data-skin="warm"] .seg-btn.active,
+html[data-skin="warm"] .pref-tab.active {
+  background: linear-gradient(180deg, var(--amber-hi), var(--amber)) !important;
+  color: #1b1408 !important;
+}
+html[data-skin="warm"] .overlay { background: rgba(10, 7, 4, 0.6); }

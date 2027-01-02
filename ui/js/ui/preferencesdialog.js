@@ -8,7 +8,7 @@
 import { el, openDialog, toast, promptDialog } from '../controls.js';
 import { getPref, setPref } from '../prefs.js';
 import {
-  DEFAULT_APPEARANCE, loadAppearance, saveAppearance, applyAppearance,
+  DEFAULT_APPEARANCE, SKINS, loadAppearance, saveAppearance, applyAppearance,
   appearancePresets, storeAppearancePreset,
 } from '../theme.js';
 import { openPopupMenu } from './popupmenu.js';
@@ -218,6 +218,7 @@ export function openPreferencesDialog({ store, app = null }) {
     );
     const plugins = group('Plug-Ins', radioRow('pluginMode', [['dark', 'Dark'], ['light', 'Light'], ['colored', 'Colored']]));
     const score = group('Score', radioRow('scoreMode', [['dark', 'Dark'], ['light', 'Light']]));
+    const skin = group('Skin', radioRow('skin', SKINS));
 
     const storePresetBtn = el('button', {
       class: 'btn sm', onclick: () => {
@@ -256,9 +257,10 @@ export function openPreferencesDialog({ store, app = null }) {
       el('div', { class: 'pref-appearance-grid' },
         el('div', { class: 'pref-appearance-col' },
           background,
-          el('div', { class: 'pref-hint-block' }, 'Hue Shift, Saturation, Luminance and Contrast re-theme the whole application. Double-click a slider to return it to its default value. Arrangement controls affect the timeline only.'),
+          el('div', { class: 'pref-hint-block' }, 'Hue Shift, Saturation, Luminance and Contrast re-theme the whole application. Double-click a slider to return it to its default value. Arrangement controls affect the timeline only. Skins change the surface style of the interface (Glass adds translucent glass panels and a glass sheen on tabs when you hover them).'),
         ),
         el('div', { class: 'pref-appearance-col' },
+          skin,
           arrangement,
           plugins,
           score,

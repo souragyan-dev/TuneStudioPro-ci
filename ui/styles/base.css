@@ -32,6 +32,7 @@
   --radius: 7px;
   --radius-sm: 4px;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", "Noto Sans Arabic", "Vazirmatn", Tahoma, Inter, system-ui, sans-serif;
 
   --browser-w: 232px;
   --inspector-w: 296px;
@@ -48,15 +49,17 @@ html, body {
   height: 100%;
   background: var(--bg-0);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
+  line-height: 1.35;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; line-height: 1.15; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--bg-1); }
 ::-webkit-scrollbar-thumb { background: #313540; border-radius: 6px; border: 2px solid var(--bg-1); }
